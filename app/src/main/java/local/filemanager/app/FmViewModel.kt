@@ -675,6 +675,15 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("nasThumbs", nasThumbs).apply()
     }
 
+    /** グリッド表示の列数。0 は自動(端末の幅に合わせる)。 */
+    var gridCols by mutableStateOf(prefs.getInt("gridCols", 0).let { if (it in 2..6) it else 0 })
+        private set
+
+    fun changeGridCols(n: Int) {
+        gridCols = if (n in 2..6) n else 0
+        prefs.edit().putInt("gridCols", gridCols).apply()
+    }
+
     fun toggleGrid() {
         gridView = !gridView
         prefs.edit().putBoolean("grid", gridView).apply()
@@ -723,8 +732,22 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 選択 ----
 
+    /** 範囲選択の基準にする項目(最後に選んだ項目)。 */
+    private var selectAnchor: String? = null
+
     fun toggleSelect(item: FileItem) {
         selected = if (item.path in selected) selected - item.path else selected + item.path
+        if (item.path in selected) selectAnchor = item.path
+    }
+
+    /**
+     * 長押し。選択中に、まだ選んでいない項目を長押しすると、最後に選んだ項目からそこまでをまとめて選ぶ。
+     * それ以外(何も選んでいない、選択済みの項目)は、これまでどおり 1 件の切り替え。
+     */
+    fun longPressSelect(item: FileItem) {
+        val range = if (selected.isNotEmpty() && item.path !in selected)
+            SelectRange.between(visible.map { it.path }, selectAnchor, item.path) else null
+        if (range == null) toggleSelect(item) else selected = selected + range
     }
 
     fun selectAll() {

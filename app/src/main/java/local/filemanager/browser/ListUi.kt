@@ -119,7 +119,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
             }
             if (vm.gridView && screen != Screen.Trash) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
+                    columns = if (vm.gridCols > 0) GridCells.Fixed(vm.gridCols) else GridCells.Adaptive(104.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -132,7 +132,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
                             thumbFs = thumbFs,
                             selected = item.path in vm.selected,
                             onClick = { clickOf(item) },
-                            onLongClick = { vm.toggleSelect(item) },
+                            onLongClick = { vm.longPressSelect(item) },
                         )
                     }
                 }
@@ -152,7 +152,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
                         selected = item.path in vm.selected,
                         extraLine = extra,
                         onClick = { clickOf(item) },
-                        onLongClick = { vm.toggleSelect(item) },
+                        onLongClick = { vm.longPressSelect(item) },
                     )
                 }
             }

@@ -1936,4 +1936,6 @@
     <string name="onboarding_nas_restore">バックアップから戻す</string>
     <string name="settings_onboarding_again">初期設定をやり直す</string>
     <string name="settings_onboarding_again_sub">言語・見た目・許可の案内を、もう一度見ます</string>
+    <string name="settings_grid_cols">グリッドの列数</string>
+    <string name="settings_grid_cols_auto">自動</string>
 </resources>

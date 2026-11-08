@@ -123,6 +123,8 @@ private fun SettingsMain(vm: FmViewModel) {
             HorizontalDivider(color = pal.divider)
             SwitchRow(Txt(R.string.settings_ui_016), vm.nasThumbs) { vm.toggleNasThumbs() }
             HorizontalDivider(color = pal.divider)
+            SegmentRow(Txt(R.string.settings_grid_cols), listOf(Txt(R.string.settings_grid_cols_auto), "2", "3", "4", "5", "6"), if (vm.gridCols in 2..6) vm.gridCols - 1 else 0) { vm.changeGridCols(if (it == 0) 0 else it + 1) }
+            HorizontalDivider(color = pal.divider)
             val themes = listOf("light", "dark", "system")
             SegmentRow(Txt(R.string.settings_ui_017), listOf(Txt(R.string.settings_ui_018), Txt(R.string.settings_ui_019), Txt(R.string.settings_ui_020)), themes.indexOf(vm.themeMode).coerceAtLeast(0)) { vm.changeTheme(themes[it]) }
             HorizontalDivider(color = pal.divider)

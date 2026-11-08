@@ -2133,4 +2133,6 @@
     <string name="onboarding_nas_restore">Restore from a backup</string>
     <string name="settings_onboarding_again">Run the first-time setup again</string>
     <string name="settings_onboarding_again_sub">Shows the language, appearance and permission guide again</string>
+    <string name="settings_grid_cols">Grid columns</string>
+    <string name="settings_grid_cols_auto">Auto</string>
 </resources>
