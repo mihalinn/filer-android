@@ -184,6 +184,8 @@ internal fun ViewerScreen(
             DrawioPane(req.fs, current, bars, onTap = { bars = !bars }, dark = Pv.dark && !keepColors)
         } else if (kind == PreviewKind.STL || kind == PreviewKind.MODEL) {
             StlPane(req.fs, current, bars, onTap = { bars = !bars })
+        } else if (kind == PreviewKind.PMX) {
+            PmxPane(req.fs, current, bars, onTap = { bars = !bars })
         } else if (kind == PreviewKind.CAD && !(raw && cadIsText)) {
             CadPane(req.fs, current, bars, layersDialog, { layersDialog = false }, onTap = { bars = !bars })
         } else if (kind == PreviewKind.ZIP || kind == PreviewKind.ARCHIVE || ((kind == PreviewKind.BUNDLE || kind == PreviewKind.COMIC || kind == PreviewKind.EPUB || kind == PreviewKind.IWORK || kind == PreviewKind.IPA) && bundleList)) {
@@ -264,7 +266,7 @@ internal fun ViewerScreen(
                         }
                         if (currentIsSvg && !svgSource) mode(Txt(R.string.viewer_004), Txt(R.string.viewer_005), Txt(R.string.viewer_006), false) { raw = it }
                         when (kind) {
-                            null, PreviewKind.PDF, PreviewKind.DRAWIO, PreviewKind.STL, PreviewKind.MODEL, PreviewKind.APK, PreviewKind.FONT, PreviewKind.PKPASS,
+                            null, PreviewKind.PDF, PreviewKind.DRAWIO, PreviewKind.STL, PreviewKind.MODEL, PreviewKind.PMX, PreviewKind.APK, PreviewKind.FONT, PreviewKind.PKPASS,
                             PreviewKind.ZIP, PreviewKind.ARCHIVE, PreviewKind.BUNDLE,
                             -> {}
                             PreviewKind.CAD -> {

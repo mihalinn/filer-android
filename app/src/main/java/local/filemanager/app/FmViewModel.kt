@@ -745,6 +745,8 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
      * それ以外(何も選んでいない、選択済みの項目)は、これまでどおり 1 件の切り替え。
      */
     fun longPressSelect(item: FileItem) {
+        // 他のアプリに頼まれて選んでいるときは、フォルダは選べず、ファイルは押したときと同じ
+        if (pick != null) { pickTap(item); return }
         val range = if (selected.isNotEmpty() && item.path !in selected)
             SelectRange.between(visible.map { it.path }, selectAnchor, item.path) else null
         if (range == null) toggleSelect(item) else selected = selected + range
@@ -1114,6 +1116,93 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         pickBackup = false
     }
 
+    // ---- 他のアプリから「ファイルを選んで」と頼まれたとき ----
+
+    /** 頼まれている間だけ入っている(通常は null)。 */
+    var pick by mutableStateOf<PickRequest?>(null)
+        private set
+
+    /** 選び終わったファイル。null は「キャンセル」。画面(MainActivity)が受け取って、頼んだアプリへ返す。 */
+    val pickResults = MutableSharedFlow<List<File>?>(extraBufferCapacity = 2)
+
+    /** フォルダを選び終えた結果(選んだフォルダのパス)。null は「キャンセル」。画面(MainActivity)が頼んだアプリへ返す。 */
+    val pickFolderResults = MutableSharedFlow<String?>(extraBufferCapacity = 2)
+
+    /** startDir があれば(存在するフォルダなら)、最初にそのフォルダを開く。 */
+    fun startPick(req: PickRequest, startDir: String? = null) {
+        pick = req
+        goHome()
+        if (startDir != null) openLocal(startDir)
+    }
+
+    /** フォルダを選ぶ頼みのとき、いま開いているフォルダを返す。NAS などの端末の外は、パスを渡せないので選べない。 */
+    fun confirmPickFolder() {
+        val req = pick ?: return
+        if (!req.folder) return
+        val d = screen as? Screen.Dir
+        if (d == null || d.fsId != "local") {
+            messages.tryEmit(Txt(R.string.pick_folder_local_only))
+            return
+        }
+        pick = null
+        selected = emptySet()
+        pickFolderResults.tryEmit(d.path)
+    }
+
+    /** 別のアプリから「このフォルダを開いて」と頼まれた。 */
+    fun openFolderFromOutside(path: String) {
+        // 選ぶ・保存するなどの最中の状態(pick など)はそのまま保ち、表示するフォルダだけ移す
+        openLocal(path)
+    }
+
+    /** 選ぶ画面の一覧でファイルを押した(長押しも同じ)。1つだけなら、押したらすぐ返す。 */
+    fun pickTap(item: FileItem) {
+        val req = pick ?: return
+        if (item.isDir) return
+        if (!req.accepts(item.name)) {
+            messages.tryEmit(Txt(R.string.pick_not_accepted))
+            return
+        }
+        if (!req.multiple) {
+            selected = setOf(item.path)
+            confirmPick()
+        } else {
+            toggleSelect(item)
+        }
+    }
+
+    /** 選んだファイルを、頼んだアプリへ返す。NAS のファイルは、端末に取り込んでから返す。 */
+    fun confirmPick() {
+        if (pick == null) return
+        val items = selectedItems().filter { !it.isDir }
+        if (items.isEmpty()) return
+        val fs = itemFs
+        if (fs.isLocal) {
+            finishPick(items.map { File(it.path) })
+            return
+        }
+        val progress = Progress(OpKind.DOWNLOAD).also { it.itemsTotal = items.size; it.totalBytes = items.sumOf { f -> f.size } }
+        runOp(Txt(R.string.fm_view_model_046), progress = progress) { check ->
+            val files = items.map { download(fs, it, check, progress).also { progress.itemsDone++ } }
+            finishPick(files)
+            null
+        }
+    }
+
+    fun cancelPick() {
+        if (pick == null) return
+        val wasFolder = pick?.folder == true
+        pick = null
+        selected = emptySet()
+        if (wasFolder) pickFolderResults.tryEmit(null) else pickResults.tryEmit(null)
+    }
+
+    private fun finishPick(files: List<File>) {
+        pick = null
+        selected = emptySet()
+        pickResults.tryEmit(files)
+    }
+
     /** いま開いているフォルダに、受け取ったものを保存する。 */
     fun saveIncoming() {
         val files = incoming ?: return
@@ -1225,6 +1314,20 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun shareSelected() = shareItems(selectedItems())
+
+    /** 選んだものの本当のパス名を、1件ごとに1行で並べてコピーする。NAS は \\ホスト\共有\… の形。 */
+    fun copyPathsOf(items: List<FileItem>) {
+        if (items.isEmpty()) return
+        val fsId = (screen as? Screen.Dir)?.fsId ?: "local"
+        val cfg = if (fsId.startsWith("smb:")) remotes.firstOrNull { "smb:${it.id}" == fsId } else null
+        val lines = items.map { item ->
+            if (cfg != null) "\\\\${cfg.host}\\${cfg.share}" + item.path.replace('/', '\\') else item.path
+        }
+        val ctx = getApplication<Application>()
+        ctx.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("path", lines.joinToString("\n")))
+        messages.tryEmit(if (items.size == 1) Txt(R.string.path_copied_one) else Txt.n(R.plurals.path_copied_more, items.size, items.size))
+    }
 
     fun shareItems(items: List<FileItem>, fsOverride: Fs? = null) {
         val fs = fsOverride ?: itemFs

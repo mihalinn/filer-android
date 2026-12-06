@@ -106,6 +106,50 @@ private fun extractEntry(ctx: Context, zip: FileItem, reader: ArchiveSource, e: 
     return out
 }
 
+/**
+ * PMX(3D モデル)が使う画像と、MikuMikuDance の設定(同じ名前の .emd と、そこから指される .fx、影の画像)を、
+ * 取り出した PMX の隣に、書庫の中と同じ並びで取り出す(モデルが画像を相対パスで探すため)。
+ * 書庫の外にはみ出す名前や、見つからないものは、飛ばす(その画像は貼られないだけ)。
+ */
+private fun extractPmxTextures(reader: ArchiveSource, pmxEntry: ZipReader.Entry, pmx: File) {
+    if (pmx.length() > Pmx.MAX_BYTES) return
+    val names = runCatching { Pmx.textureNames(pmx.readBytes()) }.getOrNull() ?: return
+    val pmxName = ZipTree.clean(pmxEntry.name)
+    val prefix = pmxName.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+    val byName = HashMap<String, ZipReader.Entry>()
+    for (e in reader.entries) if (!e.isDir) byName.putIfAbsent(ZipTree.clean(e.name).lowercase(), e)
+    val base = pmx.parentFile?.canonicalFile ?: return
+
+    /** PMX のフォルダからの相対パス rel を、書庫から取り出す。取り出せたファイル(無ければ null)。 */
+    fun extractRel(rel: String): File? {
+        val relPath = MmdFx.normalize(rel) ?: return null
+        val e = byName[(prefix + relPath).lowercase()] ?: return null
+        if (e.encrypted || e.size > ZIP_OPEN_LIMIT) return null
+        val out = File(base, relPath).canonicalFile
+        if (!out.path.startsWith(base.path + File.separator)) return null
+        if (out.exists() && out.length() == e.size) return out
+        out.parentFile?.mkdirs()
+        val tmp = File(out.path + ".part")
+        val ok = runCatching {
+            reader.open(e).use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            out.delete()
+            tmp.renameTo(out)
+        }.getOrDefault(false)
+        tmp.delete()
+        return if (ok) out else null
+    }
+
+    for (rel in names) extractRel(rel)
+
+    // 同じ名前の .emd → 材質ごとの .fx → 影の画像
+    val emdRel = pmxName.substringAfterLast('/').substringBeforeLast('.') + ".emd"
+    val emdFile = extractRel(emdRel) ?: return
+    val emd = runCatching { emdFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+    val shadows = MmdFx.shadowTextures(emd) { fx ->
+        extractRel(fx)?.takeIf { it.length() <= 1024 * 1024 }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+    }
+    for (rel in shadows.values.toSet()) extractRel(rel)
+}
 /** アプリの中のビューアで開ける(それ以外は他のアプリに任せる)か。 */
 internal fun viewableInApp(item: FileItem): Boolean =
     item.kind == FileKind.IMAGE || isPlayable(item.kind) || PreviewKind.of(item.name) != null ||
@@ -150,7 +194,13 @@ private fun ZipList(vm: FmViewModel, ctx: Context, item: FileItem, reader: Archi
         val e = row.entry ?: return
         scope.launch {
             busy = row.name
-            val r = runCatching { withContext(Dispatchers.IO) { extractEntry(ctx, item, reader, e) } }
+            val r = runCatching {
+                withContext(Dispatchers.IO) {
+                    extractEntry(ctx, item, reader, e).also { f ->
+                        if (FileOps.extensionOf(f.name) == "pmx") extractPmxTextures(reader, e, f)
+                    }
+                }
+            }
             busy = null
             r.onSuccess { f ->
                 val fi = FileItem(f.path, f.name, false, f.length(), f.lastModified())

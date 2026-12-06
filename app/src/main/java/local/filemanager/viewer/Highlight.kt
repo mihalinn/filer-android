@@ -2,7 +2,7 @@ package local.filemanager
 
 /** ビューアでの見せ方の種類。 */
 enum class PreviewKind {
-    PDF, DRAWIO, STL, MODEL, CAD, VCARD, HTML, ZIP, ARCHIVE, COMIC, EPUB, SQLITE, FONT, MHTML, WEBARCHIVE, PKPASS, IWORK, IPA, BUNDLE, APK, XLSX, DOCX, PPTX, ODT, ODS, ODP, RTF, XLS, DOC, PPT, MARKDOWN, CSV, JSON, XML, CODE, TEXT,
+    PDF, DRAWIO, STL, MODEL, PMX, CAD, VCARD, HTML, ZIP, ARCHIVE, COMIC, EPUB, SQLITE, FONT, MHTML, WEBARCHIVE, PKPASS, IWORK, IPA, BUNDLE, APK, XLSX, DOCX, PPTX, ODT, ODS, ODP, RTF, XLS, DOC, PPT, MARKDOWN, CSV, JSON, XML, CODE, TEXT,
 
     /** 拡張子から種類が分からないファイル(PreviewKind.of は返さない。中身を見て決める)。 */
     UNKNOWN;
@@ -19,6 +19,7 @@ enum class PreviewKind {
                 ext == "drawio" -> DRAWIO
                 ext == "stl" -> STL
                 ext == "obj" || ext == "ply" || ext == "off" || ext == "3mf" -> MODEL
+                ext == "pmx" -> PMX
                 ext == "dxf" || ext == "dwg" || ext == "jww" || ext == "jwc" -> CAD
                 ext == "vcf" -> VCARD
                 ext == "html" || ext == "htm" -> HTML
@@ -152,6 +153,12 @@ object Highlight {
             "require_once return static switch this throw trait true false try unset use var while yield",
     )
     private val literals = words("true false null yes no on off")
+    private val hlsl = words(
+        "bool int uint half float double float2 float3 float4 float2x2 float3x3 float4x4 int2 int3 int4 matrix vector void struct " +
+            "sampler sampler2D samplerCUBE texture Texture2D string technique pass VertexShader PixelShader compile " +
+            "if else for while do break continue return discard static const uniform in out inout extern shared volatile " +
+            "cbuffer register namespace typedef true false",
+    )
 
     private val cLike = listOf("//")
     private val cBlock = "/*" to "*/"
@@ -165,6 +172,8 @@ object Highlight {
         for (e in listOf("js", "mjs", "ts", "tsx", "jsx")) put(e, Lang(js, cLike, cBlock, multilineQuotes = "`"))
         put("py", Lang(python, listOf("#"), null, tripleQuotes = true))
         for (e in listOf("c", "h", "cpp", "hpp", "cc")) put(e, Lang(c, cLike, cBlock))
+        for (e in listOf("fx", "fxsub", "fxh", "hlsl")) put(e, Lang(hlsl, cLike, cBlock))
+        put("emd", Lang(literals, listOf("#", ";"), quotes = "\""))
         put("go", Lang(go, cLike, cBlock, multilineQuotes = "`"))
         put("rs", Lang(rust, cLike, cBlock))
         put("sh", Lang(shell, listOf("#")))

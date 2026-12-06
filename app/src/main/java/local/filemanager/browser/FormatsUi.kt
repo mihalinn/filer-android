@@ -78,11 +78,11 @@ internal object SupportedFormats {
             Txt(R.string.formats_ui_031),
             listOf(
                 FormatRow(
-                    Txt(R.string.formats_ui_032), listOf("txt", "log", "nfo", "ini", "conf", "cfg", "yml", "yaml", "toml", "properties", "tex", "m3u", "m3u8", "url"),
+                    Txt(R.string.formats_ui_032), listOf("txt", "log", "nfo", "ini", "conf", "cfg", "yml", "yaml", "toml", "properties", "tex", "m3u", "m3u8", "url", "emd"),
                     Txt(R.string.formats_ui_033),
                 ),
                 FormatRow(
-                    Txt(R.string.formats_ui_034), listOf("kt", "kts", "java", "gradle", "cs", "js", "mjs", "jsx", "tsx", "py", "c", "h", "cpp", "hpp", "cc", "go", "rs", "sh", "bat", "sql", "rb", "lua", "php", "css"),
+                    Txt(R.string.formats_ui_034), listOf("kt", "kts", "java", "gradle", "cs", "js", "mjs", "jsx", "tsx", "py", "c", "h", "cpp", "hpp", "cc", "go", "rs", "sh", "bat", "sql", "rb", "lua", "php", "css", "fx", "fxsub", "fxh", "hlsl"),
                     Txt(R.string.formats_ui_035),
                 ),
             ),
@@ -93,6 +93,7 @@ internal object SupportedFormats {
                 FormatRow(Txt(R.string.formats_ui_037), listOf("dxf", "jww", "jwc"), Txt(R.string.formats_ui_038)),
                 FormatRow("draw.io", listOf("drawio")),
                 FormatRow(Txt(R.string.formats_ui_039), listOf("stl", "obj", "ply", "off", "3mf"), Txt(R.string.formats_ui_040)),
+                FormatRow(Txt(R.string.formats_ui_061), listOf("pmx"), Txt(R.string.formats_ui_062)),
             ),
         ),
         FormatGroup(

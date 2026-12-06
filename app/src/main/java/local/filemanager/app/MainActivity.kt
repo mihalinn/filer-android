@@ -41,11 +41,12 @@ class MainActivity : ComponentActivity() {
         BgTasks.attach(this)
         // 上部バーは常に濃い色なので、ステータスバーの文字は常に白にする
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        val actions = Actions(openFile = ::openFile, share = ::share, openUrl = ::openUrl, requestNotifications = ::requestNotificationsNow)
+        val actions = Actions(openFile = ::openFile, share = ::share, openUrl = ::openUrl, requestNotifications = ::requestNotificationsNow, pickDone = ::finishPick, pickFolderDone = ::finishPickFolder)
         // 画面の回転などで作り直されたときは、同じ共有を二重に受け取らない
         if (savedInstanceState == null) {
             handleSharedIntent(intent)
             handleInstallIntent(intent)
+            handlePickIntent(intent)
         }
         setContent {
             FmTheme(vm.themeMode, vm.themeColor) {
@@ -62,6 +63,58 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleSharedIntent(intent)
         handleInstallIntent(intent)
+        handlePickIntent(intent)
+    }
+
+    /**
+     * 他のアプリから「ファイルを選んで」(GET_CONTENT)・「フォルダを選んで」(PICK_FOLDER)と開かれたら、選ぶ状態にする。
+     * EXTRA_START_DIR(フォルダのパス)があれば、最初にそのフォルダを開く。
+     * 「このフォルダを開いて」(OPEN_FOLDER。EXTRA_PATH)なら、そのフォルダを開く。
+     */
+    private fun handlePickIntent(i: Intent?) {
+        when (i?.action) {
+            Intent.ACTION_GET_CONTENT -> {
+                val types = runCatching { i.getStringArrayExtra(Intent.EXTRA_MIME_TYPES) }.getOrNull()
+                val start = PickRequest.safeDir(runCatching { i.getStringExtra(EXTRA_START_DIR) }.getOrNull())
+                vm.startPick(PickRequest.of(i.type, types, i.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)), start)
+            }
+            ACTION_PICK_FOLDER -> {
+                val start = PickRequest.safeDir(runCatching { i.getStringExtra(EXTRA_START_DIR) }.getOrNull())
+                vm.startPick(PickRequest.forFolder(), start)
+            }
+            ACTION_OPEN_FOLDER -> {
+                val path = PickRequest.safeDir(runCatching { i.getStringExtra(EXTRA_PATH) }.getOrNull())
+                if (path != null) vm.openFolderFromOutside(path)
+                else Toast.makeText(this, Txt(R.string.open_folder_missing), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** 選んだフォルダのパスを、頼んだアプリへ返して、この画面を閉じる(null はキャンセル)。 */
+    private fun finishPickFolder(path: String?) {
+        if (path == null) {
+            setResult(RESULT_CANCELED)
+        } else {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_PATH, path))
+        }
+        finish()
+    }
+
+    /** 選んだファイルを、頼んだアプリへ返して、この画面を閉じる(null はキャンセル)。 */
+    private fun finishPick(files: List<File>?) {
+        if (files.isNullOrEmpty()) {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
+        val uris = files.map { uriOf(it) }
+        val clip = android.content.ClipData.newUri(contentResolver, "files", uris.first())
+        uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+        val result = Intent().setData(uris.first())
+        result.clipData = clip
+        result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        setResult(RESULT_OK, result)
+        finish()
     }
 
     /** 「更新をダウンロードしました」の通知から開かれたら、インストールの画面を開く。 */
@@ -248,3 +301,12 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent.createChooser(intent, Txt(R.string.main_activity_007)))
     }
 }
+
+// 他のアプリ(Converter など)とやりとりするための決まり
+/** 「フォルダを選んで」。結果は EXTRA_PATH にフォルダのパス。 */
+private const val ACTION_PICK_FOLDER = "local.filemanager.action.PICK_FOLDER"
+/** 「このフォルダを開いて」。EXTRA_PATH にフォルダのパス。 */
+private const val ACTION_OPEN_FOLDER = "local.filemanager.action.OPEN_FOLDER"
+/** 最初に開くフォルダのパス(GET_CONTENT・PICK_FOLDER に添える)。 */
+private const val EXTRA_START_DIR = "local.filemanager.extra.START_DIR"
+private const val EXTRA_PATH = "local.filemanager.extra.PATH"

@@ -47,6 +47,19 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- 他のアプリの「ファイルを選ぶ」(GET_CONTENT)に応えて、選んだファイルを返す -->
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- 他のアプリの「フォルダを選ぶ」「このフォルダを開く」に応える(フォルダのパスだけをやりとりする) -->
+            <intent-filter>
+                <action android:name="local.filemanager.action.PICK_FOLDER" />
+                <action android:name="local.filemanager.action.OPEN_FOLDER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <receiver android:name=".InstallResultReceiver" android:exported="false" />

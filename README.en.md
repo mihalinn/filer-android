@@ -17,7 +17,7 @@ An ad-free file manager for Android. It handles files on your device and on a NA
   - Images (including HEIC and SVG) and PDF
   - Video, audio and MIDI (ExoPlayer and FFmpeg). Video and audio keep playing with the screen off, and you can control them from the notification
   - Word, Excel, PowerPoint (including old formats), ODF and RTF
-  - Drawings (DXF, JW_CAD, draw.io) and 3D models (STL, OBJ, PLY, OFF, 3MF)
+  - Drawings (DXF, JW_CAD, draw.io) and 3D models (STL, OBJ, PLY, OFF, 3MF, and MMD PMX)
   - Touch and hold to select text and copy it (text files, Word, Excel, PowerPoint, PDF and more)
   - Tables such as CSV and Excel can be pinched to zoom and moved smoothly in any direction, including diagonally
   - Archives (zip, 7z, tar family, rar, lzh), APK, and bundles such as .xapk (install)

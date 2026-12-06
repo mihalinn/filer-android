@@ -536,7 +536,7 @@
     <string name="formats_ui_037">CAD の図面</string>
     <string name="formats_ui_038">DWG は形式が公開されていないため表示できません。DXF に書き出すと見られます</string>
     <string name="formats_ui_039">3D モデル</string>
-    <string name="formats_ui_040">指で回して見られます</string>
+    <string name="formats_ui_040">指で回して見られます。左下のボタンで、元の向きに戻せます</string>
     <string name="formats_ui_041">書庫・アプリ</string>
     <string name="formats_ui_042">中身の一覧を見て、1 つずつ取り出せます。圧縮もできます</string>
     <string name="formats_ui_043">7z・RAR</string>
@@ -556,6 +556,8 @@
     <string name="formats_ui_057">表を見られます。読み取りだけの検索(SELECT)もできます</string>
     <string name="formats_ui_058">フォント</string>
     <string name="formats_ui_059">見本の文字で表示できます</string>
+    <string name="formats_ui_061">MMD のモデル</string>
+    <string name="formats_ui_062">画像を貼って、アニメ調の陰影と輪郭線で見られます。同じ名前の .emd があると、影の画像も使います。ZIP の中でも見られます。骨・表情・物理は動きません</string>
     <string name="formats_ui_060">アプリの中で開ける形式です。拡張子がなくても、中身から文字のファイルなどを判断します。ここにない形式は「他のアプリで開く」で開けます。</string>
 
     <!-- storage/Fs.kt -->
@@ -1572,6 +1574,14 @@
     <plurals name="model_points"><item quantity="other">点 %1$d 個</item></plurals>
     <plurals name="model_triangles"><item quantity="other">三角形 %1$d 枚</item></plurals>
     <string name="model_ui_004">・幅 %1$s × 奥行 %2$s × 高さ %3$s</string>
+    <string name="model_reset_view">元の向きに戻す</string>
+    <string name="pmx_001">モデルのデータが壊れているため、読み込めません</string>
+    <string name="pmx_002">大きすぎて読み込めません</string>
+    <string name="pmx_003">PMX の形式ではありません</string>
+    <string name="pmx_004">この版の PMX(%1$s)には、対応していません</string>
+    <string name="pmx_005">モデルが大きすぎて読み込めません</string>
+    <string name="pmx_info">三角形 %1$d 枚・材質 %2$d 個・画像 %3$d 枚のうち %4$d 枚を貼っています</string>
+    <string name="pmx_info_cel">・影の画像で陰影をつけています</string>
 
     <!-- cad/Stl.kt -->
     <string name="stl_001">STLとして読めません</string>
@@ -1890,6 +1900,18 @@
     <string name="backup_password_plain">パスワード</string>
     <string name="backup_import_go">開く</string>
     <string name="backup_pick_hint">バックアップのファイル(.filerbak)を探して、押してください</string>
+    <string name="pick_hint_one">相手のアプリに渡すファイルを押してください</string>
+    <string name="pick_hint_multi">相手のアプリに渡すファイルを押して、「選ぶ」を押してください</string>
+    <string name="path_copy_one">パス名をコピー</string>
+    <plurals name="path_copy_more"><item quantity="other">%1$d件のパス名をコピー</item></plurals>
+    <string name="path_copied_one">パス名をコピーしました</string>
+    <plurals name="path_copied_more"><item quantity="other">%1$d件のパス名をコピーしました</item></plurals>
+    <string name="pick_confirm">選ぶ(%1$d)</string>
+    <string name="pick_not_accepted">この種類のファイルは、相手のアプリでは使えません。</string>
+    <string name="pick_hint_folder">選びたいフォルダを開いて、「このフォルダにする」を押してください</string>
+    <string name="pick_folder_confirm">このフォルダにする</string>
+    <string name="pick_folder_local_only">端末の中のフォルダだけ選べます。</string>
+    <string name="open_folder_missing">そのフォルダが見つかりませんでした。</string>
     <string name="backup_err_password">パスワードが違うか、ファイルが壊れています</string>
     <string name="backup_err_not_backup">このアプリのバックアップファイルではありません</string>
     <string name="backup_err_too_new">新しいバージョンのアプリで書き出されたファイルです。アプリを更新してください</string>

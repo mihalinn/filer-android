@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -93,6 +94,10 @@ class Actions(
     val openUrl: (String) -> Unit,
     /** 通知の許可を頼む(Android 13 以上)。初回設定画面から使う。 */
     val requestNotifications: () -> Unit = {},
+    /** 他のアプリに頼まれて選んだファイルを返して閉じる(null はキャンセル)。 */
+    val pickDone: (List<File>?) -> Unit = {},
+    /** 他のアプリに頼まれて選んだフォルダ(のパス)を返して閉じる(null はキャンセル)。 */
+    val pickFolderDone: (String?) -> Unit = {},
 )
 
 @Composable
@@ -149,6 +154,8 @@ private fun MainScreen(vm: FmViewModel, actions: Actions) {
     LaunchedEffect(Unit) { vm.updater.urlRequests.collect { actions.openUrl(it) } }
     LaunchedEffect(Unit) { vm.updater.checkOnStart() }
     LaunchedEffect(Unit) { vm.shareRequests.collect { actions.share(it) } }
+    LaunchedEffect(Unit) { vm.pickResults.collect { actions.pickDone(it) } }
+    LaunchedEffect(Unit) { vm.pickFolderResults.collect { actions.pickFolderDone(it) } }
     LaunchedEffect(Unit) { vm.refreshHome() }
     BackHandler(enabled = vm.canGoBack) { vm.onBack() }
     // あとから登録したものが優先されるので、ドロワーが開いている間はこちらが先に閉じる
@@ -167,7 +174,7 @@ private fun MainScreen(vm: FmViewModel, actions: Actions) {
             topBar = { TopBar(vm, onMenu = { scope.launch { drawer.open() } }) { pending = it } },
             bottomBar = { BottomBar(vm, actions) { pending = it } },
             floatingActionButton = {
-                if (vm.screen is Screen.Dir && vm.selected.isEmpty() && vm.searchQuery == null && vm.clip == null) {
+                if (vm.screen is Screen.Dir && vm.selected.isEmpty() && vm.searchQuery == null && vm.clip == null && vm.pick == null) {
                     FloatingActionButton(
                         onClick = { pending = Pending.NewFolder },
                         containerColor = pal.accent,
@@ -324,8 +331,15 @@ private fun BottomBar(vm: FmViewModel, actions: Actions, onPending: (Pending) ->
     val incoming = vm.incoming
     val showIncoming = count == 0 && incoming != null
     val pickBackup = count == 0 && !showIncoming && vm.pickBackup
-    if (!showIncoming && !pickBackup && count == 0 && (clip == null || vm.screen !is Screen.Dir || vm.searchQuery != null)) return
+    // 他のアプリに頼まれて、ファイルを選んでいる間(選択中も、この専用のバーを出す)
+    val picking = vm.pick
+    if (picking == null && !showIncoming && !pickBackup && count == 0 && (clip == null || vm.screen !is Screen.Dir || vm.searchQuery != null)) return
     val message = when {
+        picking != null -> when {
+            picking.folder -> Txt(R.string.pick_hint_folder)
+            picking.multiple -> Txt(R.string.pick_hint_multi)
+            else -> Txt(R.string.pick_hint_one)
+        }
         pickBackup -> Txt(R.string.backup_pick_hint)
         showIncoming && incoming != null ->
             if (incoming.size > 1) Txt.n(R.plurals.hint_save_more, incoming.size - 1, incoming.first().name)
@@ -348,7 +362,14 @@ private fun BottomBar(vm: FmViewModel, actions: Actions, onPending: (Pending) ->
             Text(message, color = pal.subText, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 4.dp)) {
-            if (count > 0 && vm.screen == Screen.Trash) {
+            if (picking != null) {
+                ActionButton(Icons.Default.Close, Txt(R.string.screens_029), Modifier.weight(1f)) { vm.cancelPick() }
+                if (picking.folder) {
+                    ActionButton(Icons.Default.Check, Txt(R.string.pick_folder_confirm), Modifier.weight(1f), enabled = vm.screen is Screen.Dir) { vm.confirmPickFolder() }
+                } else if (picking.multiple) {
+                    ActionButton(Icons.Default.Check, Txt(R.string.pick_confirm, count), Modifier.weight(1f), enabled = count > 0) { vm.confirmPick() }
+                }
+            } else if (count > 0 && vm.screen == Screen.Trash) {
                 ActionButton(Icons.Default.RestoreFromTrash, Txt(R.string.screens_022), Modifier.weight(1f)) { vm.restoreSelected() }
                 ActionButton(Icons.Default.DeleteForever, Txt(R.string.screens_023), Modifier.weight(1f), danger = true) { onPending(Pending.Delete(count, false)) }
             } else if (count > 0) {
@@ -398,6 +419,12 @@ private fun MoreMenu(vm: FmViewModel, expanded: Boolean, dismiss: () -> Unit, ac
             list.add(VMenuItem.Action(Icons.Default.PieChart, Txt(R.string.screens_040)) { vm.openAnalyze(d.fsId, single.path) })
         }
     }
+    list.add(
+        VMenuItem.Action(Icons.Default.ContentCopy, if (items.size == 1) Txt(R.string.path_copy_one) else Txt.n(R.plurals.path_copy_more, items.size, items.size)) {
+            vm.copyPathsOf(items)
+            dismiss()
+        },
+    )
     list.add(VMenuItem.Action(Icons.Default.Info, Txt(R.string.screens_041)) { onPending(Pending.Details(items)) })
     ListMenu(expanded, LocalPal.current.dark, dismiss, list, above = true)
 }

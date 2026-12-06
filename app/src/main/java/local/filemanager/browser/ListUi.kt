@@ -111,7 +111,9 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
         ) {
             val clickOf: (FileItem) -> Unit = { item ->
                 when {
-                    selecting || screen == Screen.Trash -> vm.toggleSelect(item)
+                    // 他のアプリに頼まれて選んでいるとき: ファイルは選ぶ(または返す)、フォルダは開く
+                    vm.pick != null && !item.isDir -> vm.pickTap(item)
+                    (selecting && vm.pick == null) || screen == Screen.Trash -> vm.toggleSelect(item)
                     item.isDir && dir != null -> vm.openDir(dir.fsId, item.path)
                     item.isDir -> vm.openLocal(item.path)
                     else -> vm.openOrView(item)

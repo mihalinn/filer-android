@@ -10,9 +10,17 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +77,17 @@ internal fun StlPane(fs: Fs, item: FileItem, bars: Boolean, onTap: () -> Unit) {
     }
 }
 
+/** 3D 表示の左下に置く「元の向きに戻す」ボタン(ダブルタップでも戻せる)。 */
+@Composable
+internal fun BoxScope.ResetViewButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape).background(Color(0x99000000)),
+    ) {
+        Icon(Icons.Default.CenterFocusStrong, Txt(R.string.model_reset_view), tint = Color.White)
+    }
+}
+
 @Composable
 private fun StlView(mesh: Mesh, bars: Boolean, onTap: () -> Unit) {
     val renderer = remember(mesh) { StlRenderer(mesh) }
@@ -114,6 +133,7 @@ private fun StlView(mesh: Mesh, bars: Boolean, onTap: () -> Unit) {
             update = { glView = it },
             modifier = Modifier.fillMaxSize(),
         )
+        ResetViewButton { renderer.reset(); glView?.requestRender() }
         if (bars) {
             fun mm(v: Float) = if (v >= 100f) "%.0f".format(v) else "%.1f".format(v)
             Text(

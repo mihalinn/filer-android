@@ -77,6 +77,8 @@ object FileOps {
         "srt", "ass", "ssa", "vtt", "sh", "bat", "py", "js", "kt", "java", "c", "h", "cpp", "html", "htm", "css", "sql",
         "php", "rb", "go", "rs", "lua", "tex", "nfo", "m3u", "m3u8", "url", "gradle",
         "markdown", "jsonl", "ndjson", "kts", "cs", "mjs", "jsx", "tsx", "cc", "hpp",
+        // MikuMikuDance のシェーダー・設定(HLSL の fx など)
+        "fx", "fxsub", "fxh", "hlsl", "emd",
     )
 
     fun isTextName(name: String): Boolean = extensionOf(name) in text

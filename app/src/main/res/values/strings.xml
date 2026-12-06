@@ -632,7 +632,7 @@
     <string name="formats_ui_037">CAD drawings</string>
     <string name="formats_ui_038">DWG cannot be shown because its format is not public. Export it to DXF to view it</string>
     <string name="formats_ui_039">3D models</string>
-    <string name="formats_ui_040">You can rotate them with your finger</string>
+    <string name="formats_ui_040">You can rotate them with your finger. The button at the bottom left resets the view</string>
     <string name="formats_ui_041">Archives and apps</string>
     <string name="formats_ui_042">View the list of contents and extract items one by one. You can also compress</string>
     <string name="formats_ui_043">7z, RAR</string>
@@ -652,6 +652,8 @@
     <string name="formats_ui_057">You can view tables. Read-only queries (SELECT) are also possible</string>
     <string name="formats_ui_058">Fonts</string>
     <string name="formats_ui_059">Shown with sample text</string>
+    <string name="formats_ui_061">MMD models</string>
+    <string name="formats_ui_062">Shown with textures, cel shading and outlines. A .emd file with the same name adds shadow images. Also works inside ZIP files. Bones, morphs and physics do not move</string>
     <string name="formats_ui_060">These formats can be opened inside the app. Even without an extension, text files and others are detected from their contents. Formats not listed here can be opened with “Open in another app”.</string>
 
     <!-- storage/Fs.kt -->
@@ -1711,6 +1713,14 @@
         <item quantity="one">%1$d triangle</item>
         <item quantity="other">%1$d triangles</item>
     </plurals>
+    <string name="model_reset_view">Reset the view</string>
+    <string name="pmx_001">The model data is damaged and cannot be loaded</string>
+    <string name="pmx_002">Too large to load</string>
+    <string name="pmx_003">Not a PMX file</string>
+    <string name="pmx_004">This PMX version (%1$s) is not supported</string>
+    <string name="pmx_005">The model is too large to load</string>
+    <string name="pmx_info">%1$d triangles · %2$d materials · %4$d of %3$d images applied</string>
+    <string name="pmx_info_cel"> · cel shading from shadow images</string>
     <string name="model_ui_004">" · width %1$s × depth %2$s × height %3$s"</string>
 
     <!-- cad/Stl.kt -->
@@ -2072,6 +2082,24 @@
     <string name="backup_password_plain">Password</string>
     <string name="backup_import_go">Open</string>
     <string name="backup_pick_hint">Find the backup file (.filerbak) and tap it</string>
+    <string name="pick_hint_one">Tap the file to send to the other app</string>
+    <string name="pick_hint_multi">Tap the files to send to the other app, then choose them</string>
+    <string name="path_copy_one">Copy path</string>
+    <plurals name="path_copy_more">
+        <item quantity="one">Copy %1$d path</item>
+        <item quantity="other">Copy %1$d paths</item>
+    </plurals>
+    <string name="path_copied_one">Path copied</string>
+    <plurals name="path_copied_more">
+        <item quantity="one">Copied %1$d path</item>
+        <item quantity="other">Copied %1$d paths</item>
+    </plurals>
+    <string name="pick_confirm">Choose (%1$d)</string>
+    <string name="pick_not_accepted">The other app cannot use this type of file.</string>
+    <string name="pick_hint_folder">Open the folder you want, then tap \"Use this folder\"</string>
+    <string name="pick_folder_confirm">Use this folder</string>
+    <string name="pick_folder_local_only">Only folders on this device can be chosen.</string>
+    <string name="open_folder_missing">That folder was not found.</string>
     <string name="backup_err_password">The password is wrong or the file is damaged</string>
     <string name="backup_err_not_backup">This is not a backup file of this app</string>
     <string name="backup_err_too_new">This file was exported by a newer version of the app. Please update the app</string>
