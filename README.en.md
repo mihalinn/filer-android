@@ -12,6 +12,7 @@ An ad-free file manager for Android. It handles files on your device and on a NA
 
 - **File operations**: list, search, sort, copy, move, rename, delete (with a Trash), ZIP compress and extract, storage analysis
 - **NAS (SMB)**: save connections and use them just like folders on your device. Copy and move keep running even if you close the app. A file on the NAS can be saved straight to the device's Download folder with “Download”
+- **With other apps**: when another app asks you to choose a file, you can pick it in Filer
 - **Preview**: open a file and it is shown right away
   - Text, Markdown, CSV, JSON, XML, HTML, EPUB, comics (cbz and others)
   - Images (including HEIC and SVG) and PDF
@@ -24,9 +25,10 @@ An ad-free file manager for Android. It handles files on your device and on a NA
   - Archives (zip, 7z, tar family, rar, lzh), APK, and bundles such as .xapk (install)
   - iPhone formats (plist, pkpass, iWork, ipa), SQLite, fonts and contacts (vCard)
 - **Editing**: edit text files (find and replace, choice of text encoding and line endings). CSV and TSV can be edited like a spreadsheet by selecting cells
-- **Appearance**: reorderable Home screen, light and dark colors, theme colors (indigo, teal, wine red)
+- **Appearance**: reorderable Home screen, light and dark colors, theme colors (indigo, teal, wine red), number of grid columns, time in the list
 - **Settings backup**: export your settings, bookmarks and NAS connections to a file in a custom format (.filerbak) and restore them later. If you set a password the file is strongly encrypted (scrypt + AES-256-GCM); without one it still gets simple encryption only. You can save it anywhere: device, NAS or cloud
-- **Languages**: English and Japanese. By default the app follows the device language, and you can choose the language inside the app under Settings → Display → Language. Other languages are welcome (see “Adding a translation” below)
+- **Languages**: English and Japanese. By default the app follows the device language, and you can choose the language inside the app under Settings → Appearance and language. Other languages are welcome (see “Adding a translation” below)
+- **App updates**: check GitHub for a new version and update from inside the app
 
 ## Build
 
@@ -55,7 +57,7 @@ Pull requests with translations are welcome.
 
 ## Bugs and requests
 
-Please use [Issues](https://github.com/mihalinn/filer-android/issues). In the app, Settings → “Bugs, requests and logs” opens the report page with the version and device information filled in. You can write in English or Japanese.
+Please use [Issues](https://github.com/mihalinn/filer-android/issues). In the app, Settings → “Problems and requests” opens the report page with the version and device information filled in. You can write in English or Japanese.
 
 - Bugs: [Report](https://github.com/mihalinn/filer-android/issues/new?template=bug_report.yml)
 - Requests: [Send](https://github.com/mihalinn/filer-android/issues/new?template=feature_request.yml)
@@ -67,6 +69,6 @@ This app is released under the **GNU GPL v3** ([LICENSE](LICENSE)), to match [Ne
 
 - The bundled `libmedia3ext.so` is NextLib 1.7.1-0.9.0 `ffvideo.cpp` rebuilt with deinterlacing added. The modified source and build steps are in [native/](native/)
 - FFmpeg 6.0 (LGPL v3 or later) and libvpx 1.13.0 (BSD 3-Clause) are used as they are in NextLib's AAR
-- The other libraries and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md) (also in the app under Settings → Licenses). The full texts are in `app/src/main/assets/licenses/`
+- The other libraries and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md) (also in the app under Settings → About this app → Licenses). The full texts are in `app/src/main/assets/licenses/`
 
 Copyright (C) 2026 mihalin

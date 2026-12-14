@@ -12,6 +12,7 @@
 
 - **ファイルの操作**: 一覧・検索・並べ替え・コピー・移動・名前の変更・削除(ごみ箱つき)・ZIP の圧縮と展開・容量の分析
 - **NAS(SMB)**: 接続先を保存して、端末のフォルダと同じように操作できます。コピー・移動はアプリを閉じても続きます。NAS のファイルは「ダウンロード」で、端末の Download にすぐ保存できます
+- **ほかのアプリと**: ほかのアプリの「ファイルを選ぶ」に、ファイラーで選んで返せます
 - **中身を見る**: ファイルを開くと、その場でプレビューします
   - 文字・Markdown・CSV・JSON・XML・HTML・EPUB・マンガ(cbz など)
   - 画像(HEIC・SVG を含む)・PDF
@@ -24,9 +25,10 @@
   - 書庫(zip・7z・tar 系・rar・lzh)・APK・.xapk などのまとめインストール
   - iPhone 系(plist・pkpass・iWork・ipa)・SQLite・フォント・連絡先(vCard)
 - **編集**: 文字のファイルの編集(検索・置換、文字コード・改行の指定)。CSV・TSV は、Excel のような表でセルを選んで編集できます
-- **見た目**: ホーム画面の並べ替え、ライト/ダーク配色、テーマカラー(藍・ティール・ワイン赤)
+- **見た目**: ホーム画面の並べ替え、ライト/ダーク配色、テーマカラー(藍・ティール・ワイン赤)、グリッドの列数、一覧の時刻の表示
 - **設定のバックアップ**: 設定・ブックマーク・NAS の接続先を、独自形式のファイル(.filerbak)に書き出して、あとで戻せます。パスワードを決めると、強く暗号化します(決めなくても、簡易的な暗号化がかかります)。保存先は、端末・NAS・クラウドなど、好きな場所を選べます
-- **言語**: 日本語と英語(初期は端末の言語に合わせます。設定の「言語」で、アプリの中から選べます)。ほかの言語は、下の「翻訳を足すには」のとおり、翻訳のファイルを足すだけで加えられます
+- **言語**: 日本語と英語(初期は端末の言語に合わせます。設定の「見た目と言語」で、アプリの中から選べます)。ほかの言語は、下の「翻訳を足すには」のとおり、翻訳のファイルを足すだけで加えられます
+- **アプリの更新**: GitHub に新しいバージョンがあるかを確かめて、アプリの中から更新できます
 
 ## ビルド
 
@@ -54,7 +56,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 訳のプルリクエストを歓迎します。
 ## 不具合・要望
 
-[Issues](https://github.com/mihalinn/filer-android/issues) で受け付けています。アプリの「設定」→「不具合・要望・記録」からも、バージョンや端末の情報を入れた状態で、報告のページを開けます。
+[Issues](https://github.com/mihalinn/filer-android/issues) で受け付けています。アプリの「設定」→「不具合と要望」からも、バージョンや端末の情報を入れた状態で、報告のページを開けます。
 
 - 不具合: [報告する](https://github.com/mihalinn/filer-android/issues/new?template=bug_report.yml)
 - 要望: [送る](https://github.com/mihalinn/filer-android/issues/new?template=feature_request.yml)
@@ -66,7 +68,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 - 同梱の `libmedia3ext.so` は、NextLib 1.7.1-0.9.0 の `ffvideo.cpp` にインターレース解除を加えて作り直したものです。変更後のソースと作り方は [native/](native/) にあります
 - FFmpeg 6.0(LGPL v3 以降)と libvpx 1.13.0(BSD 3-Clause)は、NextLib の AAR に入っているものをそのまま使っています
-- そのほか、使っているライブラリとライセンスの一覧は [THIRD_PARTY.md](THIRD_PARTY.md) にあります(アプリの「設定」→「ライセンス」でも見られます)。全文は `app/src/main/assets/licenses/` にあります
+- そのほか、使っているライブラリとライセンスの一覧は [THIRD_PARTY.md](THIRD_PARTY.md) にあります(アプリの「設定」→「このアプリについて」→「ライセンス」でも見られます)。全文は `app/src/main/assets/licenses/` にあります
 
 Copyright (C) 2026 mihalin
 
