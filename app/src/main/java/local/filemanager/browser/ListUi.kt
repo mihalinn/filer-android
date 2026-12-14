@@ -153,6 +153,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
                         thumbFs = thumbFs,
                         selected = item.path in vm.selected,
                         extraLine = extra,
+                        showTime = vm.listTime,
                         onClick = { clickOf(item) },
                         onLongClick = { vm.longPressSelect(item) },
                     )
@@ -254,6 +255,7 @@ private fun FileRow(
     thumbFs: Fs?,
     selected: Boolean,
     extraLine: String?,
+    showTime: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -263,7 +265,7 @@ private fun FileRow(
         item.isDir -> if (count != null) Txt.n(R.plurals.item_count, count) else ""
         else -> FileOps.formatSize(item.size)
     }
-    val date = remember(item.modified) { FileOps.formatDay(item.modified) }
+    val date = remember(item.modified, showTime) { if (showTime) FileOps.formatDate(item.modified) else FileOps.formatDay(item.modified) }
     Column(Modifier.background(if (selected) pal.selectedRow else Color.Transparent)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp)

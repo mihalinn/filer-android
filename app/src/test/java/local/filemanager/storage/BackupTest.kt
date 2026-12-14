@@ -141,6 +141,12 @@ class BackupFileTest {
 }
 
 class BackupCodecTest {
+    @Test
+    fun `一覧の時刻とグリッドの列数も書き出せる`() {
+        val prefs = mapOf<String, Any>("listTime" to false, "gridCols" to 4)
+        assertEquals(prefs, BackupCodec.decode(BackupCodec.encode(BackupData(prefs, emptyList())))!!.prefs)
+    }
+
     private val remote = RemoteConfig("r1", "自宅NAS", "192.0.2.10", 445, "share", "docs", "taro", "p@ss", "WORK")
 
     private fun sample() = BackupData(

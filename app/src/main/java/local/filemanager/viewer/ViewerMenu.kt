@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
@@ -110,6 +111,8 @@ internal fun ViewerMenu(
     above: Boolean = false,
     /** 項目が少ない小さなメニューは、幅を狭くする */
     width: Dp = 300.dp,
+    /** NAS など端末の外のファイルのときだけ渡す。いちばん上の段に「ダウンロード」を並べる */
+    onDownload: (() -> Unit)? = null,
 ) {
     if (!expanded) return
     val c = MenuColors(dark)
@@ -137,6 +140,9 @@ internal fun ViewerMenu(
                     if (tiles) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         QuickTile(Icons.Default.OpenInNew, Txt(R.string.viewer_menu_001), c, Modifier.weight(1f)) { onDismiss(); onOpenExternal() }
                         QuickTile(Icons.Default.Share, Txt(R.string.viewer_menu_002), c, Modifier.weight(1f)) { onDismiss(); onShare() }
+                        if (onDownload != null) {
+                            QuickTile(Icons.Default.FileDownload, Txt(R.string.download_to_device), c, Modifier.weight(1f)) { onDismiss(); onDownload() }
+                        }
                     }
                     var first = !tiles
                     for (s in sections) {

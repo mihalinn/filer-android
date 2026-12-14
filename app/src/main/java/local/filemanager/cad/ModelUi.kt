@@ -37,6 +37,14 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import java.util.Locale
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -48,12 +56,23 @@ import kotlin.math.sqrt
 
 private sealed interface StlLoad {
     data object Busy : StlLoad
-    data class Ok(val mesh: Mesh) : StlLoad
-    data class Fail(val message: String) : StlLoad
+    data class Ok(val mesh: Mesh, val print: PrintInfo? = null, val gcodes: List<String> = emptyList()) : StlLoad
+    data class Fail(val message: String, val print: PrintInfo? = null, val picture: ImageBitmap? = null, val gcodes: List<String> = emptyList()) : StlLoad
 }
 
 private fun loadStl(fs: Fs, item: FileItem): StlLoad = try {
-    StlLoad.Ok(fs.open(item.path).use { MeshFormats.parse(FileOps.extensionOf(item.name), it, item.size) })
+    val ext = FileOps.extensionOf(item.name)
+    fs.open(item.path).use { input ->
+        if (ext == "3mf") {
+            val m = MeshFormats.open3mf(input, item.size)
+            val mesh = m.mesh
+            if (mesh != null) StlLoad.Ok(mesh, m.print, m.gcodes)
+            // 形が無くても(G-code だけの 3MF など)、絵が入っていれば見せる
+            else StlLoad.Fail(m.error?.message ?: Txt(R.string.model_ui_001), m.print, m.picture?.let { ImageDecode.decodeBytes(it, 1600)?.asImageBitmap() }, m.gcodes)
+        } else {
+            StlLoad.Ok(MeshFormats.parse(ext, input, item.size))
+        }
+    }
 } catch (e: OpException) {
     StlLoad.Fail(e.message ?: Txt(R.string.model_ui_001))
 } catch (e: Exception) {
@@ -62,18 +81,45 @@ private fun loadStl(fs: Fs, item: FileItem): StlLoad = try {
     StlLoad.Fail(Txt(R.string.model_ui_003))
 }
 
+/** 「印刷 約40分 ・ PLA 3.5 g」の形にする。 */
+private fun printLine(p: PrintInfo): String {
+    val minutes = ((p.seconds + 30) / 60).coerceAtLeast(1)
+    val time = if (minutes < 60) Txt(R.string.print_time_min, minutes) else Txt(R.string.print_time_hour, minutes / 60, minutes % 60)
+    var line = Txt(R.string.print_label, time)
+    if (p.grams > 0f) {
+        val grams = String.format(Locale.US, "%.1f g", p.grams)
+        line += Txt(R.string.sep_dot) + (p.types.joinToString("/") + " " + grams).trim()
+    }
+    if (p.plates > 1) line += Txt(R.string.sep_dot) + Txt.n(R.plurals.print_plates, p.plates)
+    return line
+}
+
 /** 3D モデル(STL・OBJ・PLY・OFF・3MF)の表示。1 本指のドラッグで回す、ピンチで拡大・縮小、2 本指で移動、ダブルタップで元の向きに戻す。 */
 @Composable
 internal fun StlPane(fs: Fs, item: FileItem, bars: Boolean, onTap: () -> Unit) {
     val load = produceState<StlLoad>(StlLoad.Busy, item.path) {
         value = withContext(Dispatchers.IO) { loadStl(fs, item) }
     }.value
+    // 3MF にスライス結果が入っていれば、「層」に切り替えられる
+    var layers by remember(item.path) { mutableStateOf(false) }
     when (load) {
         StlLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }
-        is StlLoad.Fail -> Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
-            Text(load.message, color = Pv.text, modifier = Modifier.align(Alignment.Center).padding(32.dp))
+        is StlLoad.Fail -> if (load.gcodes.isNotEmpty()) GcodePane(fs, item, load.gcodes, bars, onTap) else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
+            Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val picture = load.picture
+                if (picture != null) {
+                    Image(picture, null, Modifier.fillMaxWidth().weight(1f, fill = false), contentScale = ContentScale.Fit)
+                    Text(Txt(R.string.model_picture_only), color = Pv.text, modifier = Modifier.padding(top = 16.dp))
+                } else {
+                    Text(load.message, color = Pv.text)
+                }
+                load.print?.let { Text(printLine(it), color = Pv.text, modifier = Modifier.padding(top = 8.dp)) }
+            }
         }
-        is StlLoad.Ok -> StlView(load.mesh, bars, onTap)
+        is StlLoad.Ok -> if (load.gcodes.isEmpty()) StlView(load.mesh, load.print, bars, onTap) else Box(Modifier.fillMaxSize()) {
+            if (layers) GcodePane(fs, item, load.gcodes, bars, onTap, topExtra = 48.dp) else StlView(load.mesh, load.print, bars, onTap)
+            if (bars) ShapeLayerSwitch(layers, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)) { layers = it }
+        }
     }
 }
 
@@ -89,7 +135,7 @@ internal fun BoxScope.ResetViewButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun StlView(mesh: Mesh, bars: Boolean, onTap: () -> Unit) {
+private fun StlView(mesh: Mesh, print: PrintInfo?, bars: Boolean, onTap: () -> Unit) {
     val renderer = remember(mesh) { StlRenderer(mesh) }
     // 背景の色(ダーク / ライト)。変わったら、描き直す
     val darkBg = Pv.dark
@@ -136,12 +182,17 @@ private fun StlView(mesh: Mesh, bars: Boolean, onTap: () -> Unit) {
         ResetViewButton { renderer.reset(); glView?.requestRender() }
         if (bars) {
             fun mm(v: Float) = if (v >= 100f) "%.0f".format(v) else "%.1f".format(v)
-            Text(
-                (if (mesh.points) Txt.n(R.plurals.model_points, mesh.vertexCount) else Txt.n(R.plurals.model_triangles, mesh.triangles)) +
-                    Txt(R.string.model_ui_004, mm(mesh.sizeX), mm(mesh.sizeY), mm(mesh.sizeZ)),
-                color = Color(0xFFCCCCCC), fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            Column(
+                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (print != null) Text(printLine(print), color = Color.White, fontSize = 13.sp)
+                Text(
+                    (if (mesh.points) Txt.n(R.plurals.model_points, mesh.vertexCount) else Txt.n(R.plurals.model_triangles, mesh.triangles)) +
+                        Txt(R.string.model_ui_004, mm(mesh.sizeX), mm(mesh.sizeY), mm(mesh.sizeZ)),
+                    color = Color(0xFFCCCCCC), fontSize = 12.sp,
+                )
+            }
         }
     }
 }

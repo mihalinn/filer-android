@@ -95,6 +95,34 @@ class TransferTest {
     }
 
     @Test
+    fun NASから端末へ同名があると番号を付けて両方残す() {
+        val nas = nasWithData()
+        val dest = tmp.newFolder()
+        File(dest, "top.txt").writeText("mine")
+        File(dest, "docs").mkdirs()
+        val file = Transfer.copy(nas, nas.stat("/top.txt")!!, LocalFs, dest.path)
+        val dir = Transfer.copy(nas, nas.stat("/docs")!!, LocalFs, dest.path)
+        assertEquals("top (1).txt", File(file).name)
+        assertEquals("docs (1)", File(dir).name)
+        assertEquals("T", File(file).readText())
+        assertEquals("mine", File(dest, "top.txt").readText())
+        assertEquals("BB", File(dir, "sub/b.txt").readText())
+    }
+
+    @Test
+    fun NASから端末へのコピーを中止すると途中のファイルは残らない() {
+        val nas = nasWithData()
+        val dest = tmp.newFolder()
+        var calls = 0
+        try {
+            // 2 回目の確認(書き込みを始めたあと)で中止する
+            Transfer.copy(nas, nas.stat("/top.txt")!!, LocalFs, dest.path, check = { if (++calls >= 2) throw OpException("中止") })
+            fail()
+        } catch (e: OpException) { /* 想定どおり */ }
+        assertEquals(emptyList<String>(), dest.list()!!.toList())
+    }
+
+    @Test
     fun 端末からNASへコピーして同名は番号が付く() {
         val nas = nasWithData()
         val f = File(tmp.newFolder(), "top.txt").apply { writeText("local") }

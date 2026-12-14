@@ -1,6 +1,7 @@
 package local.filemanager
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Home
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
@@ -274,7 +277,15 @@ private fun TopBar(vm: FmViewModel, onMenu: () -> Unit, onPending: (Pending) -> 
 
         else -> TopAppBar(
             title = { Text(vm.titleOf(screen), maxLines = 1) },
-            navigationIcon = { IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, Txt(R.string.screens_012)) } },
+            navigationIcon = {
+                if (screen is Screen.Settings && screen.page != SettingsPage.MAIN) {
+                    // 端末の「戻る」と同じ扱いにする(ライセンスの全文を開いているときは、一覧に戻る)
+                    val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                    IconButton(onClick = { back?.onBackPressed() }) { Icon(Icons.Default.ArrowBack, Txt(R.string.settings_back)) }
+                } else {
+                    IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, Txt(R.string.screens_012)) }
+                }
+            },
             actions = {
                 if (vm.canSearch) IconButton(onClick = vm::startSearch) { Icon(Icons.Default.Search, Txt(R.string.screens_013)) }
                 val gridToggle: @Composable () -> Unit = {
@@ -400,6 +411,10 @@ private fun MoreMenu(vm: FmViewModel, expanded: Boolean, dismiss: () -> Unit, ac
     val single = items.singleOrNull()
     if (!expanded) return
     val list = ArrayList<VMenuItem.Action>()
+    // NAS など端末の外のものは、端末の「ダウンロード」へ直接保存できる
+    if (vm.screen is Screen.Dir && !vm.listFs.isLocal) {
+        list.add(VMenuItem.Action(Icons.Default.FileDownload, Txt(R.string.download_to_device)) { vm.saveToDownloads(items) })
+    }
     if (single != null) list.add(VMenuItem.Action(Icons.Default.DriveFileRenameOutline, Txt(R.string.screens_033)) { onPending(Pending.Rename(single)) })
     if (vm.screen is Screen.Dir) {
         list.add(

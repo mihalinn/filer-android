@@ -20,6 +20,12 @@ object Thumbs {
     /** NAS を読む専用のスレッド。端末内の読み込みとは別にして、少なめにしてある。 */
     val dispatcher = backgroundPool(2, "filer-thumbs").asCoroutineDispatcher()
 
+    /** 3D モデルの絵はメモリを多く使うので、1 つずつ描く(端末内・NAS とも)。 */
+    val modelDispatcher = backgroundPool(1, "filer-models").asCoroutineDispatcher()
+
+    /** これより大きい 3D ファイルは、読み込まずに紙のアイコンのままにする。 */
+    const val MAX_MODEL_BYTES = 20L * 1024 * 1024
+
     private const val CACHE_LIMIT_BYTES = 150L * 1024 * 1024
     private const val VIDEO_READ_BUDGET = 48L * 1024 * 1024
     private val writes = AtomicInteger()
@@ -27,17 +33,22 @@ object Thumbs {
     private fun cacheDir(ctx: Context) = File(ctx.cacheDir, "thumbs").apply { mkdirs() }
 
     /** 場所・更新日時・大きさ・サイズ区分から決まる保存名。中身が変われば別の名前になる。 */
-    fun cacheName(fsId: String, item: FileItem, big: Boolean): String {
+    fun cacheName(fsId: String, item: FileItem, big: Boolean, ext: String = "jpg"): String {
         val raw = "$fsId|${item.path}|${item.modified}|${item.size}|${if (big) "L" else "S"}"
         val h = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
-        return h.joinToString("") { "%02x".format(it) } + ".jpg"
+        return h.joinToString("") { "%02x".format(it) } + ".$ext"
     }
 
-    /** 失敗したら null(アイコンのまま表示される)。呼ぶのは [dispatcher] 上。 */
+    fun isModel(item: FileItem): Boolean = !item.isDir && MeshFormats.supports(FileOps.extensionOf(item.name))
+
+    /** 失敗したら null(アイコンのまま表示される)。呼ぶのは [dispatcher](3D モデルは [modelDispatcher])上。 */
     fun load(ctx: Context, fs: Fs, item: FileItem, big: Boolean): Bitmap? {
         val side = if (big) 320 else 144
         val dir = cacheDir(ctx)
-        val file = File(dir, cacheName(fs.id, item, big))
+        val model = isModel(item)
+        if (model && item.size !in 1..MAX_MODEL_BYTES) return null
+        // 3D の絵は背景が透明なので PNG で残す
+        val file = File(dir, cacheName(fs.id, item, big, if (model) "png" else "jpg"))
         if (file.isFile) {
             BitmapFactory.decodeFile(file.path)?.let {
                 file.setLastModified(System.currentTimeMillis()) // 新しく使ったものを残す目印
@@ -46,19 +57,36 @@ object Thumbs {
             file.delete()
         }
         val bmp = try {
-            when (item.kind) {
-                FileKind.IMAGE -> imageThumb(fs, item, side)
-                FileKind.VIDEO -> videoThumb(fs, item, side)
+            when {
+                model -> modelThumb(fs, item, side)
+                item.kind == FileKind.IMAGE -> imageThumb(fs, item, side)
+                item.kind == FileKind.VIDEO -> videoThumb(fs, item, side)
                 else -> null
             }
         } catch (e: Throwable) {
             null
         } ?: return null
         runCatching {
-            file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            file.outputStream().use { bmp.compress(if (model) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, it) }
             if (writes.incrementAndGet() % 40 == 0) trim(dir, CACHE_LIMIT_BYTES)
         }
         return bmp
+    }
+
+    /** 3MF に絵が入っていればそれを、無ければ形から描く。 */
+    private fun modelThumb(fs: Fs, item: FileItem, side: Int): Bitmap? {
+        val ext = FileOps.extensionOf(item.name)
+        val mesh = fs.open(item.path).use { input ->
+            if (ext == "3mf") {
+                val m = MeshFormats.load3mf(input, preferPicture = true)
+                m.picture?.let { png -> ImageDecode.decodeBytes(png, side * 2)?.let { return ImageDecode.fit(it, side) } }
+                // 絵が壊れていたときは、形が無い(preferPicture で組み立てていない)ので、紙のアイコンにする
+                m.mesh
+            } else {
+                MeshFormats.parse(ext, input, item.size)
+            }
+        } ?: return null
+        return Bitmap.createBitmap(MeshThumb.render(mesh, side), side, side, Bitmap.Config.ARGB_8888)
     }
 
     private fun imageThumb(fs: Fs, item: FileItem, side: Int): Bitmap? {

@@ -15,6 +15,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.SettingsBackupRestore
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,16 +58,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 細かい設定の画面。よく変える設定(並べ替え・隠しファイル・テーマなど)は、一覧の右上の「表示設定」にあり、
- * こちらにはそれ以外と、このアプリについて・ライセンスを置く。
+ * 設定の画面。最初の画面は分類だけを並べ、押すと中に入る(項目が増えても、最初の画面が長くならないように)。
+ * 項目を足すときは、合う分類の画面に置く。よく変える設定(並べ替え・隠しファイル・テーマなど)は、一覧の右上の「表示設定」にもある。
  */
 @Composable
 internal fun SettingsScreen(vm: FmViewModel, s: Screen.Settings) {
     when (s.page) {
+        SettingsPage.MAIN -> SettingsMain(vm)
+        SettingsPage.LIST -> ListPage(vm)
+        SettingsPage.LOOK -> LookPage(vm)
+        SettingsPage.VIEWER -> ViewerPage(vm)
+        SettingsPage.BACKUP -> BackupPage(vm)
+        SettingsPage.UPDATE -> UpdatePage(vm)
+        SettingsPage.HELP -> HelpPage(vm)
+        SettingsPage.ABOUT -> AboutPage(vm)
         SettingsPage.LICENSES -> LicensesPage()
         SettingsPage.FORMATS -> FormatsPage()
         SettingsPage.DEVELOPER -> DeveloperPage(vm)
-        else -> SettingsMain(vm)
     }
 }
 
@@ -98,38 +117,95 @@ private fun DeveloperPage(vm: FmViewModel) {
     if (showPerf) PerfLogDialog { showPerf = false; stamp++ }
 }
 
+/** 設定の中の 1 画面の土台(縦に送れる)。 */
+@Composable
+private fun SettingsColumn(content: @Composable () -> Unit) {
+    val pal = LocalPal.current
+    Column(Modifier.fillMaxSize().background(pal.background).verticalScroll(rememberScrollState())) {
+        content()
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** 最初の画面。分類と、いまの状態を並べる。 */
 @Composable
 private fun SettingsMain(vm: FmViewModel) {
-    val pal = LocalPal.current
     val ctx = LocalContext.current
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
-    // 異常終了の記録を見た・消したら、行の表示を数え直す
-    var crashStamp by remember { mutableIntStateOf(0) }
-    val crashRows = remember(crashStamp) { CrashLog.entries(ctx) }
-    val crashUnseen = remember(crashStamp) { CrashLog.hasUnseen(ctx) }
-    var showCrash by remember { mutableStateOf(false) }
-    // バージョンを続けて押した回数(開発者向けオプションを出すため)
-    var tapCount by remember { mutableIntStateOf(0) }
-    var tapAt by remember { mutableLongStateOf(0L) }
-    var report by remember { mutableStateOf<Boolean?>(null) }
-    Column(Modifier.fillMaxSize().background(pal.background).verticalScroll(rememberScrollState())) {
-        // 一覧の右上の「表示設定」と同じ項目。ここからも変えられる
+    val crashRows = remember { CrashLog.entries(ctx) }
+    val crashUnseen = remember { CrashLog.hasUnseen(ctx) }
+    SettingsColumn {
         Group(Txt(R.string.settings_ui_010)) {
+            val order = Txt(if (vm.sortAsc) R.string.settings_ui_013 else R.string.settings_ui_014)
+            CategoryRow(Icons.Default.ViewList, Txt(R.string.settings_cat_list), Txt(R.string.settings_sum_2, vm.sortKey.label, order)) { vm.openSettings(SettingsPage.LIST) }
+
+            val theme = Txt(when (vm.themeMode) { "light" -> R.string.settings_ui_018; "dark" -> R.string.settings_ui_019; else -> R.string.settings_ui_020 })
+            val saved = Languages.saved(ctx)
+            val language = Languages.supported.firstOrNull { it.tag == saved }?.name ?: Txt(R.string.settings_language_system)
+            CategoryRow(Icons.Default.Palette, Txt(R.string.settings_cat_look), Txt(R.string.settings_sum_3, theme, ThemeColor.of(vm.themeColor).label, language)) { vm.openSettings(SettingsPage.LOOK) }
+
+            val colors = Txt(when (vm.viewerTheme) { "dark" -> R.string.settings_ui_023; "light" -> R.string.settings_ui_024; else -> R.string.settings_ui_025 })
+            CategoryRow(Icons.Default.Image, Txt(R.string.settings_cat_viewer), Txt(R.string.settings_sum_viewer, colors, vm.viewerFontSp)) { vm.openSettings(SettingsPage.VIEWER) }
+
+            CategoryRow(Icons.Default.Home, Txt(R.string.settings_ui_032), Txt(R.string.settings_ui_033), last = true) { vm.goHome(); vm.homeEditing = true }
+        }
+        Group(Txt(R.string.settings_group_data)) {
+            CategoryRow(Icons.Default.Dns, Txt(R.string.settings_ui_035), if (vm.remotes.isEmpty()) Txt(R.string.settings_ui_036) else Txt.n(R.plurals.settings_remotes_count, vm.remotes.size)) { vm.openNetwork() }
+            CategoryRow(Icons.Default.Delete, Txt(R.string.settings_ui_037), FileOps.formatSize(vm.trashSize)) { vm.openTrash() }
+            CategoryRow(Icons.Default.SettingsBackupRestore, Txt(R.string.settings_backup_group), Txt(R.string.settings_cat_backup_sub), last = true) { vm.openSettings(SettingsPage.BACKUP) }
+        }
+        Group(Txt(R.string.settings_group_app)) {
+            val st = vm.updater.status
+            val newer = st is UpdateStatus.Available || st is UpdateStatus.Ready || st is UpdateStatus.Downloading
+            CategoryRow(
+                Icons.Default.SystemUpdate, Txt(R.string.settings_ui_038),
+                if (newer) Txt(R.string.update_ui_022) else Txt(R.string.update_ui_004, vm.updater.currentVersion),
+                mark = newer,
+            ) { vm.openSettings(SettingsPage.UPDATE) }
+            CategoryRow(
+                Icons.Default.Feedback, Txt(R.string.settings_cat_help),
+                if (crashUnseen && crashRows.isNotEmpty()) Txt.n(R.plurals.settings_crash_last_unseen, crashRows.size, CrashLog.stamp(crashRows.first().time)) else Txt(R.string.settings_cat_help_sub),
+                warn = crashUnseen,
+            ) { vm.openSettings(SettingsPage.HELP) }
+            CategoryRow(Icons.Default.Info, Txt(R.string.settings_ui_048), Txt(R.string.settings_app_version, vm.updater.currentVersion), last = true) { vm.openSettings(SettingsPage.ABOUT) }
+        }
+    }
+}
+
+/** ファイルの一覧の並び順と、表示する内容。 */
+@Composable
+private fun ListPage(vm: FmViewModel) {
+    val pal = LocalPal.current
+    SettingsColumn {
+        Group(Txt(R.string.settings_group_order)) {
             SegmentRow(Txt(R.string.settings_ui_011), SortKey.entries.map { it.label }, SortKey.entries.indexOf(vm.sortKey)) { vm.setSort(SortKey.entries[it], vm.sortAsc) }
             HorizontalDivider(color = pal.divider)
             SegmentRow(Txt(R.string.settings_ui_012), listOf(Txt(R.string.settings_ui_013), Txt(R.string.settings_ui_014)), if (vm.sortAsc) 0 else 1) { vm.setSort(vm.sortKey, it == 0) }
-            HorizontalDivider(color = pal.divider)
+        }
+        Group(Txt(R.string.settings_ui_010)) {
             SwitchRow(Txt(R.string.settings_ui_015), vm.showHidden) { vm.toggleHidden() }
+            HorizontalDivider(color = pal.divider)
+            SwitchRow(Txt(R.string.settings_list_time), vm.listTime) { vm.toggleListTime() }
             HorizontalDivider(color = pal.divider)
             SwitchRow(Txt(R.string.settings_ui_016), vm.nasThumbs) { vm.toggleNasThumbs() }
             HorizontalDivider(color = pal.divider)
             SegmentRow(Txt(R.string.settings_grid_cols), listOf(Txt(R.string.settings_grid_cols_auto), "2", "3", "4", "5", "6"), if (vm.gridCols in 2..6) vm.gridCols - 1 else 0) { vm.changeGridCols(if (it == 0) 0 else it + 1) }
-            HorizontalDivider(color = pal.divider)
+        }
+    }
+}
+
+/** テーマ・テーマカラー・言語。 */
+@Composable
+private fun LookPage(vm: FmViewModel) {
+    val pal = LocalPal.current
+    val ctx = LocalContext.current
+    SettingsColumn {
+        Group(Txt(R.string.settings_group_theme)) {
             val themes = listOf("light", "dark", "system")
             SegmentRow(Txt(R.string.settings_ui_017), listOf(Txt(R.string.settings_ui_018), Txt(R.string.settings_ui_019), Txt(R.string.settings_ui_020)), themes.indexOf(vm.themeMode).coerceAtLeast(0)) { vm.changeTheme(themes[it]) }
             HorizontalDivider(color = pal.divider)
             ThemeColorRow(vm.themeColor) { vm.changeThemeColor(it) }
-            HorizontalDivider(color = pal.divider)
+        }
+        Group(Txt(R.string.settings_language)) {
             // 言語は、このアプリの中で選ぶ(選ぶと画面を作り直して、すぐ反映する)。「端末に合わせる」が初期値
             var lang by remember { mutableStateOf(Languages.saved(ctx)) }
             val langs = Languages.supported
@@ -146,6 +222,14 @@ private fun SettingsMain(vm: FmViewModel) {
                 }
             }
         }
+    }
+}
+
+/** ファイルを開いた画面の設定。 */
+@Composable
+private fun ViewerPage(vm: FmViewModel) {
+    val pal = LocalPal.current
+    SettingsColumn {
         Group(Txt(R.string.settings_ui_021)) {
             val viewerThemes = listOf("dark", "light", "app")
             SegmentRow(Txt(R.string.settings_ui_022), listOf(Txt(R.string.settings_ui_023), Txt(R.string.settings_ui_024), Txt(R.string.settings_ui_025)), viewerThemes.indexOf(vm.viewerTheme).coerceAtLeast(0)) { vm.changeViewerTheme(viewerThemes[it]) }
@@ -162,19 +246,36 @@ private fun SettingsMain(vm: FmViewModel) {
             HorizontalDivider(color = pal.divider)
             SegmentRow(Txt(R.string.settings_ui_028), listOf(Txt(R.string.settings_ui_029), Txt(R.string.settings_ui_030)), if (vm.comicRtl) 0 else 1) { if ((it == 0) != vm.comicRtl) vm.toggleComicRtl() }
         }
-        Group(Txt(R.string.settings_ui_031)) {
-            LinkRow(Txt(R.string.settings_ui_032), Txt(R.string.settings_ui_033)) { vm.goHome(); vm.homeEditing = true }
-        }
-        Group(Txt(R.string.settings_ui_034)) {
-            LinkRow(Txt(R.string.settings_ui_035), if (vm.remotes.isEmpty()) Txt(R.string.settings_ui_036) else Txt.n(R.plurals.settings_remotes_count, vm.remotes.size)) { vm.openNetwork() }
-            LinkRow(Txt(R.string.settings_ui_037), FileOps.formatSize(vm.trashSize)) { vm.openTrash() }
-        }
-        Group(Txt(R.string.settings_backup_group)) {
+    }
+}
+
+@Composable
+private fun BackupPage(vm: FmViewModel) {
+    SettingsColumn {
+        Group(null) {
             LinkRow(Txt(R.string.settings_backup_export), Txt(R.string.settings_backup_export_sub)) { vm.backup.startExport() }
             LinkRow(Txt(R.string.settings_backup_import), Txt(R.string.settings_backup_import_sub)) { vm.startBackupImport() }
         }
-        Group(Txt(R.string.settings_ui_038)) { UpdateSettings(vm.updater) }
-        Group(Txt(R.string.settings_ui_039)) {
+    }
+}
+
+@Composable
+private fun UpdatePage(vm: FmViewModel) {
+    SettingsColumn { Group(null) { UpdateSettings(vm.updater) } }
+}
+
+/** 不具合の報告・要望と、異常終了の記録。 */
+@Composable
+private fun HelpPage(vm: FmViewModel) {
+    val ctx = LocalContext.current
+    // 異常終了の記録を見た・消したら、行の表示を数え直す
+    var crashStamp by remember { mutableIntStateOf(0) }
+    val crashRows = remember(crashStamp) { CrashLog.entries(ctx) }
+    val crashUnseen = remember(crashStamp) { CrashLog.hasUnseen(ctx) }
+    var showCrash by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<Boolean?>(null) }
+    SettingsColumn {
+        Group(null) {
             LinkRow(Txt(R.string.settings_ui_040), Txt(R.string.settings_ui_041)) { report = true }
             LinkRow(Txt(R.string.settings_ui_042), Txt(R.string.settings_ui_043)) { report = false }
             LinkRow(Txt(R.string.settings_ui_044), Txt(R.string.settings_ui_045)) { vm.openUrl("${vm.updater.repoUrl}/issues") }
@@ -184,7 +285,22 @@ private fun SettingsMain(vm: FmViewModel) {
                 warn = crashUnseen,
             ) { showCrash = true }
         }
-        Group(Txt(R.string.settings_ui_048)) {
+    }
+    if (showCrash) CrashLogDialog(onCleared = { crashStamp++ }) { showCrash = false; crashStamp++ }
+    report?.let { bug -> ReportDialog(vm, bug) { report = null } }
+}
+
+/** バージョン、対応形式、ライセンスなど。 */
+@Composable
+private fun AboutPage(vm: FmViewModel) {
+    val pal = LocalPal.current
+    val ctx = LocalContext.current
+    val version = vm.updater.currentVersion
+    // バージョンを続けて押した回数(開発者向けオプションを出すため)
+    var tapCount by remember { mutableIntStateOf(0) }
+    var tapAt by remember { mutableLongStateOf(0L) }
+    SettingsColumn {
+        Group(null) {
             Column(
                 Modifier.fillMaxWidth().clickable {
                     val now = android.os.SystemClock.elapsedRealtime()
@@ -217,10 +333,7 @@ private fun SettingsMain(vm: FmViewModel) {
             LinkRow(Txt(R.string.settings_onboarding_again), Txt(R.string.settings_onboarding_again_sub)) { vm.restartOnboarding() }
             if (vm.devMode) LinkRow(Txt(R.string.settings_ui_055), Txt(R.string.settings_ui_056)) { vm.openSettings(SettingsPage.DEVELOPER) }
         }
-        Spacer(Modifier.height(24.dp))
     }
-    if (showCrash) CrashLogDialog(onCleared = { crashStamp++ }) { showCrash = false; crashStamp++ }
-    report?.let { bug -> ReportDialog(vm, bug) { report = null } }
 }
 
 @Composable
@@ -262,9 +375,11 @@ private fun LicensesPage() {
     }
 }
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+private fun Group(title: String?, content: @Composable () -> Unit) {
     val pal = LocalPal.current
-    Text(title, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = pal.accent)
+    // 見出しなし(null)は、上のバーの題名だけで中身が分かる画面
+    if (title == null) Spacer(Modifier.height(10.dp))
+    else Text(title, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = pal.accent)
     val shape = RoundedCornerShape(10.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(shape).background(pal.surface).border(1.dp, pal.divider, shape)) { content() }
 }
@@ -345,6 +460,24 @@ internal fun SwitchRow(label: String, checked: Boolean, subtitle: String? = null
         Switch(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled)
     }
 }
+/** 最初の画面の分類の行。アイコン・名前・いまの状態。mark は右の丸い目印(更新あり)、warn は注意の色。 */
+@Composable
+private fun CategoryRow(icon: ImageVector, title: String, summary: String, mark: Boolean = false, warn: Boolean = false, last: Boolean = false, onClick: () -> Unit) {
+    val pal = LocalPal.current
+    val error = MaterialTheme.colorScheme.error
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = if (warn) error else pal.accent, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp, color = if (warn) error else pal.text)
+            Text(summary, fontSize = 12.sp, color = pal.subText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (mark) Box(Modifier.padding(end = 4.dp).size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(pal.accent))
+        Icon(Icons.Default.ChevronRight, null, tint = pal.subText)
+    }
+    if (!last) HorizontalDivider(Modifier.padding(start = 52.dp), color = pal.divider)
+}
+
 /** 押すと別の画面・ダイアログが開く行。warn は注意の色(異常終了の記録)。enabled が false のときは灰色で押せない。 */
 @Composable
 private fun LinkRow(title: String, subtitle: String? = null, warn: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {

@@ -54,7 +54,7 @@ internal object CadPng {
         writePng(file, px, w, h)
     }
 
-    private fun writePng(file: File, px: IntArray, w: Int, h: Int) {
+    internal fun writePng(file: File, px: IntArray, w: Int, h: Int) {
         val raw = ByteArray((w * 3 + 1) * h)
         var o = 0
         for (y in 0 until h) {
@@ -369,6 +369,37 @@ class MeshFormatsTest {
         assertEquals(50f, m.min[1], 1e-3f)
         assertNotNull(m.colors)
         assertEquals(1f, m.colors!!.get(0), 1e-4f) // 1 つ目の三角形は材質 0(赤)
+    }
+
+    /** Bambu Studio の形式: 置き場所は 3dmodel.model、形は 3D/Objects の別ファイル(番号はファイルごと) */
+    @Test
+    fun threeMfWithMeshInSeparateFiles() {
+        val core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+        val prod = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+        val main = """<model unit="millimeter" xmlns="$core" xmlns:p="$prod">
+ <resources>
+  <object id="1"><components><component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 100 0 0"/></components></object>
+ </resources>
+ <build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 0 50 0"/></build>
+</model>"""
+        val part = """<model unit="millimeter" xmlns="$core">
+ <resources><object id="1"><mesh>
+  <vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/></vertices>
+  <triangles><triangle v1="0" v2="1" v3="2"/></triangles>
+ </mesh></object></resources>
+ <build/>
+</model>"""
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bos).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("3D/3dmodel.model")); z.write(main.toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("3D/Objects/object_1.model")); z.write(part.toByteArray()); z.closeEntry()
+        }
+        val m = MeshFormats.parse3mf(bos.toByteArray().inputStream())
+        assertEquals(1, tri(m))
+        assertEquals(100f, m.min[0], 1e-3f)
+        assertEquals(110f, m.max[0], 1e-3f)
+        assertEquals(50f, m.min[1], 1e-3f)
+        assertEquals(60f, m.max[1], 1e-3f)
     }
 
     @Test

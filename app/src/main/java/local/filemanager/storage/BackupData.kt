@@ -26,7 +26,7 @@ object BackupCodec {
 
     /** 画面と動作の設定 */
     val SETTINGS: Map<String, T> = mapOf(
-        "sortKey" to T.STR, "sortAsc" to T.BOOL, "showHidden" to T.BOOL, "grid" to T.BOOL, "nasThumbs" to T.BOOL,
+        "sortKey" to T.STR, "sortAsc" to T.BOOL, "showHidden" to T.BOOL, "grid" to T.BOOL, "gridCols" to T.INT, "nasThumbs" to T.BOOL, "listTime" to T.BOOL,
         "theme" to T.STR, "themeColor" to T.STR, "viewerTheme" to T.STR, "viewerFontSp" to T.INT, "comicRtl" to T.BOOL,
         "lang" to T.STR,
         "homeOrder" to T.STR, "homeHidden" to T.STR, "homeCols" to T.INT, "homeShortcuts" to T.STR,

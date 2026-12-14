@@ -139,13 +139,13 @@ internal fun ViewerScreen(
     // 検索できるのは、行が並んで出る表示のとき
     val searchable = when (kind) {
         PreviewKind.TEXT, PreviewKind.CODE, PreviewKind.JSON, PreviewKind.XML, PreviewKind.UNKNOWN -> true
-        PreviewKind.MARKDOWN, PreviewKind.CSV, PreviewKind.HTML, PreviewKind.MHTML, PreviewKind.WEBARCHIVE, PreviewKind.VCARD -> raw
+        PreviewKind.MARKDOWN, PreviewKind.CSV, PreviewKind.HTML, PreviewKind.MHTML, PreviewKind.WEBARCHIVE, PreviewKind.VCARD, PreviewKind.GCODE -> raw
         else -> false
     }
     val activeQuery = if (searching && searchable) query else ""
     // 編集できるのは文字のファイル。書庫の中から開いたもの(一時ファイル)は、書き戻す先が無いので除く
     val editable = !nested && when (kind) {
-        PreviewKind.TEXT, PreviewKind.CODE, PreviewKind.JSON, PreviewKind.XML, PreviewKind.MARKDOWN, PreviewKind.CSV, PreviewKind.HTML, PreviewKind.VCARD, PreviewKind.UNKNOWN -> true
+        PreviewKind.TEXT, PreviewKind.CODE, PreviewKind.JSON, PreviewKind.XML, PreviewKind.MARKDOWN, PreviewKind.CSV, PreviewKind.HTML, PreviewKind.VCARD, PreviewKind.GCODE, PreviewKind.UNKNOWN -> true
         else -> false
     }
     // 画像は黒背景のまま。Office は白い紙の見た目なので、配色の切り替えは出さない
@@ -184,6 +184,8 @@ internal fun ViewerScreen(
             DrawioPane(req.fs, current, bars, onTap = { bars = !bars }, dark = Pv.dark && !keepColors)
         } else if (kind == PreviewKind.STL || kind == PreviewKind.MODEL) {
             StlPane(req.fs, current, bars, onTap = { bars = !bars })
+        } else if (kind == PreviewKind.GCODE && !raw) {
+            key(reloadTick) { GcodePane(req.fs, current, emptyList(), bars, onTap = { bars = !bars }) }
         } else if (kind == PreviewKind.PMX) {
             PmxPane(req.fs, current, bars, onTap = { bars = !bars })
         } else if (kind == PreviewKind.CAD && !(raw && cadIsText)) {
@@ -234,7 +236,7 @@ internal fun ViewerScreen(
         } else {
             key(reloadTick) {
                 DocPane(
-                    req.fs, current, if (kind == PreviewKind.HTML) PreviewKind.CODE else if (kind == PreviewKind.MHTML) PreviewKind.TEXT else if (kind == PreviewKind.WEBARCHIVE) PreviewKind.XML else if (kind == PreviewKind.CAD) PreviewKind.TEXT else kind ?: PreviewKind.TEXT, fontSp, bars, raw, headerOn,
+                    req.fs, current, if (kind == PreviewKind.HTML) PreviewKind.CODE else if (kind == PreviewKind.MHTML) PreviewKind.TEXT else if (kind == PreviewKind.WEBARCHIVE) PreviewKind.XML else if (kind == PreviewKind.CAD || kind == PreviewKind.GCODE) PreviewKind.TEXT else kind ?: PreviewKind.TEXT, fontSp, bars, raw, headerOn,
                     onTap = { bars = !bars }, query = activeQuery, hit = hit, onHits = { hitCount = it }, copy = copyHolder,
                 )
             }
@@ -254,7 +256,7 @@ internal fun ViewerScreen(
                     // 文字のファイルは、すぐ編集に入れる(種類が分からないファイルは、メニューの「編集」から)
                     // CSV・TSV は、表で見ているときは表で編集する(テキストで見ているときは文字として編集する)
                     val gridEdit = kind == PreviewKind.CSV && !raw
-                    if (editable && kind != PreviewKind.UNKNOWN) IconButton(onClick = { if (gridEdit) editingGrid = true else editing = true }) { Icon(Icons.Default.Edit, Txt(R.string.viewer_002), tint = fg) }
+                    if (editable && kind != PreviewKind.UNKNOWN && !(kind == PreviewKind.GCODE && !raw)) IconButton(onClick = { if (gridEdit) editingGrid = true else editing = true }) { Icon(Icons.Default.Edit, Txt(R.string.viewer_002), tint = fg) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, Txt(R.string.viewer_003), tint = fg) }
                         // 並びは固定: 開く・共有(最上段)→ 表示 → ファイル。種類によって変わるのは各まとまりの中身だけ
@@ -295,6 +297,10 @@ internal fun ViewerScreen(
                                     if (kind == PreviewKind.HTML) toggles.add(VMenuItem.Toggle(Icons.Default.Public, Txt(R.string.viewer_027), htmlNet) { htmlNet = it })
                                     else toggles.add(VMenuItem.Toggle(Icons.Default.Computer, Txt(R.string.viewer_028), mhtWide) { mhtWide = it })
                                 } else sizeRow = true
+                            }
+                            PreviewKind.GCODE -> {
+                                mode(Txt(R.string.gcode_view), Txt(R.string.gcode_layers), Txt(R.string.gcode_text), raw) { raw = it }
+                                if (raw) sizeRow = true
                             }
                             PreviewKind.VCARD -> {
                                 mode(Txt(R.string.viewer_029), Txt(R.string.viewer_030), Txt(R.string.viewer_031), raw) { raw = it }
@@ -349,6 +355,7 @@ internal fun ViewerScreen(
                             onDismiss = { menu = false },
                             onOpenExternal = { vm.openItem(current, req.fs) },
                             onShare = { vm.shareItems(listOf(current), req.fs) },
+                            onDownload = if (req.fs.isLocal) null else { { vm.saveToDownloads(listOf(current), req.fs) } },
                             sections = listOf(VMenuSection(Txt(R.string.viewer_057), viewItems), VMenuSection(Txt(R.string.viewer_058), fileItems)),
                         )
                     }

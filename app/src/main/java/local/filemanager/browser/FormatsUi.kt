@@ -94,6 +94,7 @@ internal object SupportedFormats {
                 FormatRow("draw.io", listOf("drawio")),
                 FormatRow(Txt(R.string.formats_ui_039), listOf("stl", "obj", "ply", "off", "3mf"), Txt(R.string.formats_ui_040)),
                 FormatRow(Txt(R.string.formats_ui_061), listOf("pmx"), Txt(R.string.formats_ui_062)),
+                FormatRow("G-code", listOf("gcode", "gco"), Txt(R.string.gcode_formats)),
             ),
         ),
         FormatGroup(

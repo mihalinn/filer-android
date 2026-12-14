@@ -46,6 +46,9 @@ private object Loader {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     val counts = LruCache<String, Int>(2000)
+
+    /** 絵を作れなかった 3D ファイル。行が出るたびに読み直さないように覚えておく */
+    val failed = LruCache<String, Boolean>(500)
     private val small = Size(144, 144)
     private val large = Size(320, 320)
 
@@ -72,7 +75,7 @@ private object Loader {
         return bmp
     }
 
-    /** NAS 上の画像・動画のサムネイル。保存済みならそれを、無ければ NAS から作る。 */
+    /** NAS 上の画像・動画と、3D モデル(端末内も)のサムネイル。保存済みならそれを、無ければ作る。 */
     fun remoteBitmap(ctx: Context, fs: Fs, item: FileItem, key: String, big: Boolean): Bitmap? {
         bitmaps.get(key)?.let { return it }
         val bmp = Thumbs.load(ctx, fs, item, big)
@@ -102,14 +105,23 @@ private fun hasPicture(kind: FileKind) = kind == FileKind.IMAGE || kind == FileK
 
 @Composable
 private fun rememberPicture(item: FileItem, local: Boolean, big: Boolean, remoteFs: Fs?): ImageBitmap? {
-    if (!hasPicture(item.kind)) return null
-    // NAS のファイルは、サムネイルを出す設定のときだけ(remoteFs が渡されたときだけ)、画像と動画に限って読み込む
-    if (!local && (remoteFs == null || (item.kind != FileKind.IMAGE && item.kind != FileKind.VIDEO))) return null
+    val model = Thumbs.isModel(item)
+    if (!hasPicture(item.kind) && !model) return null
+    // NAS のファイルは、サムネイルを出す設定のときだけ(remoteFs が渡されたときだけ)、画像・動画・3D に限って読み込む
+    if (!local && (remoteFs == null || (item.kind != FileKind.IMAGE && item.kind != FileKind.VIDEO && !model))) return null
     val ctx = LocalContext.current
     val key = (if (local) "" else "${remoteFs!!.id}:") + "${item.path}@${item.modified}" + if (big) "#L" else ""
     val state = produceState<ImageBitmap?>(Loader.bitmaps.get(key)?.asImageBitmap(), key) {
         if (value == null) {
-            value = if (local) {
+            value = if (model) {
+                if (Loader.failed.get(key) != null) null
+                else {
+                    val fs = if (local) LocalFs else remoteFs!!
+                    val bmp = withContext(Thumbs.modelDispatcher) { Loader.remoteBitmap(ctx, fs, item, key, big) }
+                    if (bmp == null) Loader.failed.put(key, true)
+                    bmp?.asImageBitmap()
+                }
+            } else if (local) {
                 withContext(Loader.dispatcher) { Loader.bitmap(ctx, item, key, big) }?.asImageBitmap()
             } else {
                 withContext(Thumbs.dispatcher) { Loader.remoteBitmap(ctx, remoteFs!!, item, key, big) }?.asImageBitmap()
@@ -148,7 +160,7 @@ fun FileIcon(item: FileItem, local: Boolean, modifier: Modifier = Modifier, big:
         Image(
             bitmap = picture,
             contentDescription = null,
-            contentScale = if (item.kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop,
+            contentScale = if (item.kind == FileKind.APK || Thumbs.isModel(item)) ContentScale.Fit else ContentScale.Crop,
             modifier = modifier.clip(RoundedCornerShape(if (item.kind == FileKind.APK) 10.dp else 6.dp)),
         )
         return

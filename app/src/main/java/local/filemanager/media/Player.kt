@@ -387,6 +387,7 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
                         expanded = menu, dark = true, onDismiss = { menu = false },
                         onOpenExternal = { vm.openItem(current, req.fs) },
                         onShare = { vm.shareItems(listOf(current), req.fs) },
+                        onDownload = if (req.fs.isLocal) null else { { vm.saveToDownloads(listOf(current), req.fs) } },
                         sections = listOf(VMenuSection(Txt(R.string.player_012), playItems), VMenuSection(Txt(R.string.player_013), viewItems), VMenuSection(Txt(R.string.player_014), fileItems)),
                     )
                 }

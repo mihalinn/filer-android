@@ -208,6 +208,13 @@ private fun DisplayDialog(vm: FmViewModel, dismiss: () -> Unit) {
                     Text(Txt(R.string.dialogs_030), Modifier.weight(1f))
                     Switch(checked = vm.nasThumbs, onCheckedChange = { vm.toggleNasThumbs() })
                 }
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.toggleListTime() },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(Txt(R.string.settings_list_time), Modifier.weight(1f))
+                    Switch(checked = vm.listTime, onCheckedChange = { vm.toggleListTime() })
+                }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionLabel(Txt(R.string.dialogs_031))
                 OptionRow(Txt(R.string.dialogs_032), vm.themeMode == "light") { vm.changeTheme("light") }

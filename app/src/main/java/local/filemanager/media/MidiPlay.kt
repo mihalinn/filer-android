@@ -150,6 +150,7 @@ internal fun MidiScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose
                     expanded = menu, dark = true, onDismiss = { menu = false },
                     onOpenExternal = { vm.openItem(item, req.fs) },
                     onShare = { vm.shareItems(listOf(item), req.fs) },
+                    onDownload = if (req.fs.isLocal) null else { { vm.saveToDownloads(listOf(item), req.fs) } },
                     sections = emptyList(),
                 )
             }

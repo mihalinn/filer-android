@@ -11,13 +11,14 @@ An ad-free file manager for Android. It handles files on your device and on a NA
 ## Features
 
 - **File operations**: list, search, sort, copy, move, rename, delete (with a Trash), ZIP compress and extract, storage analysis
-- **NAS (SMB)**: save connections and use them just like folders on your device. Copy and move keep running even if you close the app
+- **NAS (SMB)**: save connections and use them just like folders on your device. Copy and move keep running even if you close the app. A file on the NAS can be saved straight to the device's Download folder with “Download”
 - **Preview**: open a file and it is shown right away
   - Text, Markdown, CSV, JSON, XML, HTML, EPUB, comics (cbz and others)
   - Images (including HEIC and SVG) and PDF
   - Video, audio and MIDI (ExoPlayer and FFmpeg). Video and audio keep playing with the screen off, and you can control them from the notification
   - Word, Excel, PowerPoint (including old formats), ODF and RTF
-  - Drawings (DXF, JW_CAD, draw.io) and 3D models (STL, OBJ, PLY, OFF, 3MF, and MMD PMX)
+  - Drawings (DXF, JW_CAD, draw.io) and 3D models (STL, OBJ, PLY, OFF, 3MF, and MMD PMX). 3D files get a shape thumbnail in the list
+  - 3D printer G-code (including sliced 3MF) can be viewed in 3D layer by layer, with playback. Print time and filament amount are shown too
   - Touch and hold to select text and copy it (text files, Word, Excel, PowerPoint, PDF and more)
   - Tables such as CSV and Excel can be pinched to zoom and moved smoothly in any direction, including diagonally
   - Archives (zip, 7z, tar family, rar, lzh), APK, and bundles such as .xapk (install)

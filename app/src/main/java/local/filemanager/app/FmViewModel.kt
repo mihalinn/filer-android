@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -295,7 +296,21 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         Screen.Trash -> Txt(R.string.fm_view_model_007)
         Screen.Network -> Txt(R.string.fm_view_model_008)
         is Screen.Analyze -> Txt(R.string.fm_view_model_009)
-        is Screen.Settings -> when (s.page) { SettingsPage.LICENSES -> Txt(R.string.fm_view_model_010); SettingsPage.FORMATS -> Txt(R.string.fm_view_model_011); SettingsPage.DEVELOPER -> Txt(R.string.fm_view_model_012); else -> Txt(R.string.fm_view_model_013) }
+        is Screen.Settings -> Txt(
+            when (s.page) {
+                SettingsPage.MAIN -> R.string.fm_view_model_013
+                SettingsPage.LIST -> R.string.settings_cat_list
+                SettingsPage.LOOK -> R.string.settings_cat_look
+                SettingsPage.VIEWER -> R.string.settings_cat_viewer
+                SettingsPage.BACKUP -> R.string.settings_backup_group
+                SettingsPage.UPDATE -> R.string.settings_ui_038
+                SettingsPage.HELP -> R.string.settings_cat_help
+                SettingsPage.ABOUT -> R.string.settings_ui_048
+                SettingsPage.LICENSES -> R.string.fm_view_model_010
+                SettingsPage.FORMATS -> R.string.fm_view_model_011
+                SettingsPage.DEVELOPER -> R.string.fm_view_model_012
+            },
+        )
         is Screen.Dir -> if (sameDir(s.path, rootPath(s))) {
             if (s.fsId == "local") rootLabelOf(rootPath(s)) else remoteName(s.fsId)
         } else s.path.trimEnd('/').substringAfterLast('/')
@@ -443,7 +458,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         selected.isNotEmpty() -> { selected = emptySet(); true }
         searchQuery != null -> { closeSearch(); true }
         screen is Screen.Analyze -> { analyzeBack(); true }
-        (screen as? Screen.Settings)?.page.let { it != null && it != SettingsPage.MAIN } -> { openSettings(); true }
+        (screen as? Screen.Settings)?.page.let { it != null && it != SettingsPage.MAIN } -> { openSettings((screen as Screen.Settings).page.parent); true }
         screen is Screen.Dir -> { up(); true }
         screen != Screen.Home -> { goHome(); true }
         else -> false
@@ -673,6 +688,15 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleNasThumbs() {
         nasThumbs = !nasThumbs
         prefs.edit().putBoolean("nasThumbs", nasThumbs).apply()
+    }
+
+    /** 一覧の日付に時刻も出すか。 */
+    var listTime by mutableStateOf(prefs.getBoolean("listTime", true))
+        private set
+
+    fun toggleListTime() {
+        listTime = !listTime
+        prefs.edit().putBoolean("listTime", listTime).apply()
     }
 
     /** グリッド表示の列数。0 は自動(端末の幅に合わせる)。 */
@@ -1347,6 +1371,29 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * NAS など端末の外のものを、端末の「ダウンロード」フォルダへ保存する。同名があれば「名前 (1)」にして両方残す。
+     * fs はプレビューから呼ぶときに渡す(読んだ量を数える包みは使わず、同じ場所の Fs を取り直す)。
+     */
+    fun saveToDownloads(items: List<FileItem>, fs: Fs = itemFs) {
+        if (items.isEmpty() || fs.isLocal) return
+        // 画面下のお知らせはプレビューの裏に隠れるので、プレビューを開いている間は手前に小さく出す
+        val announce: (String) -> Unit = { text ->
+            if (viewer != null && Ops.appVisible) Toast.makeText(getApplication(), text, Toast.LENGTH_SHORT).show()
+            else messages.tryEmit(text)
+        }
+        val progress = Progress(OpKind.DOWNLOAD)
+        runOp(Txt(R.string.fm_view_model_043), progress = progress, announce = announce) { check ->
+            val src = fsOf(fs.id)
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path
+            LocalFs.mkdir(dir)
+            progress.itemsTotal = items.size
+            progress.totalBytes = Transfer.stats(src, items, check).bytes
+            forEachSafe(items, progress) { Transfer.copy(src, it, LocalFs, dir, check, progress) }
+                ?: Txt.n(R.plurals.op_downloaded, items.size)
+        }
+    }
+
     /** NAS のファイルを、他のアプリに渡せるよう端末の一時領域に取り込む。 */
     private fun download(fs: Fs, item: FileItem, check: () -> Unit, progress: Progress): File {
         val dir = File(getApplication<Application>().cacheDir, "remote/${UUID.randomUUID()}")
@@ -1470,10 +1517,11 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         onDone: () -> Unit = {},
         progress: Progress? = null,
         keepAlive: Boolean = progress != null,
+        announce: (String) -> Unit = { messages.tryEmit(it) },
         block: (check: () -> Unit) -> String?,
     ) {
         if (Ops.busy != null) {
-            messages.tryEmit(Txt(R.string.fm_view_model_049))
+            announce(Txt(R.string.fm_view_model_049))
             return
         }
         Ops.busy = msg
@@ -1511,7 +1559,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                 outcome = Txt(R.string.op_failed_reason, e.message)
             } finally {
                 ticker?.cancel()
-                outcome?.let { messages.tryEmit(it) }
+                outcome?.let { announce(it) }
                 Ops.lastResult = outcome
                 Ops.progressView = null
                 Ops.progressHidden = false

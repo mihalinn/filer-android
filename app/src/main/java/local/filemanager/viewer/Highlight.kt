@@ -2,7 +2,7 @@ package local.filemanager
 
 /** ビューアでの見せ方の種類。 */
 enum class PreviewKind {
-    PDF, DRAWIO, STL, MODEL, PMX, CAD, VCARD, HTML, ZIP, ARCHIVE, COMIC, EPUB, SQLITE, FONT, MHTML, WEBARCHIVE, PKPASS, IWORK, IPA, BUNDLE, APK, XLSX, DOCX, PPTX, ODT, ODS, ODP, RTF, XLS, DOC, PPT, MARKDOWN, CSV, JSON, XML, CODE, TEXT,
+    PDF, DRAWIO, STL, MODEL, GCODE, PMX, CAD, VCARD, HTML, ZIP, ARCHIVE, COMIC, EPUB, SQLITE, FONT, MHTML, WEBARCHIVE, PKPASS, IWORK, IPA, BUNDLE, APK, XLSX, DOCX, PPTX, ODT, ODS, ODP, RTF, XLS, DOC, PPT, MARKDOWN, CSV, JSON, XML, CODE, TEXT,
 
     /** 拡張子から種類が分からないファイル(PreviewKind.of は返さない。中身を見て決める)。 */
     UNKNOWN;
@@ -19,6 +19,7 @@ enum class PreviewKind {
                 ext == "drawio" -> DRAWIO
                 ext == "stl" -> STL
                 ext == "obj" || ext == "ply" || ext == "off" || ext == "3mf" -> MODEL
+                ext == "gcode" || ext == "gco" -> GCODE
                 ext == "pmx" -> PMX
                 ext == "dxf" || ext == "dwg" || ext == "jww" || ext == "jwc" -> CAD
                 ext == "vcf" -> VCARD

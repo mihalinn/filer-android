@@ -114,6 +114,12 @@ object MeshFormats {
         else -> throw OpException(Txt(R.string.mesh_formats_004))
     }
 
+    /** 画面で 3MF を開くとき。大きさの上限は parse と同じ。 */
+    fun open3mf(input: InputStream, size: Long): ThreeMf {
+        limit(size, MAX_TEXT_BYTES)
+        return load3mf(input)
+    }
+
     private fun limit(size: Long, max: Long) {
         if (size > max) throw OpException(Txt(R.string.mesh_formats_005, max / 1024 / 1024))
     }
@@ -482,13 +488,23 @@ object MeshFormats {
         }
     }
 
+    /** 3MF の「どのファイルの、どの番号の部品を、どう置くか」。番号はファイルごとに別 */
+    private class Ref3(val file: String, val id: String, val t: Affine3)
+
+    /** 3MF の中のパス(「/3D/Objects/a.model」)を、zip の項目名と比べる形にする */
+    private fun partName(s: String) = s.trim().removePrefix("/").lowercase()
+
+    /** p:path(部品が別のファイルにあるときの指定)。前置きの文字は決まっていないので、後ろの名前で探す */
+    private fun Attributes.partPath(): String? =
+        (0 until length).firstOrNull { getQName(it).substringAfter(':') == "path" }?.let { getValue(it) }
+
     private class Obj3(val id: String) {
         var xyz = FloatArray(0)
         var nv = 0
         var tris = IntArray(0)
         var tcol = IntArray(0) // 三角形ごとの色 3 つ(頂点ごと)
         var nt = 0
-        val comps = ArrayList<Pair<String, Affine3>>()
+        val comps = ArrayList<Ref3>()
         var pid: String? = null
         var pindex = 0
     }
@@ -501,22 +517,75 @@ object MeshFormats {
         return (0xFF shl 24) or v
     }
 
-    fun parse3mf(input: InputStream): Mesh {
+    fun parse3mf(input: InputStream): Mesh = load3mf(input).let { it.mesh ?: throw it.error!! }
+
+    /** 3MF の中身。形が読めないときは mesh が null で、error に理由。 */
+    class ThreeMf(val mesh: Mesh?, val error: OpException?, val print: PrintInfo?, val picture: ByteArray?, val gcodes: List<String> = emptyList())
+
+    private val plateGcode = Regex("metadata/plate_(\\d{1,3})\\.gcode")
+
+    private const val MAX_PICTURE = 4 * 1024 * 1024
+    private const val MAX_SLICE_INFO = 1024 * 1024
+
+    /** 保存されている絵の候補。前にあるものほど優先する */
+    private val pictures = listOf("metadata/plate_1.png", "metadata/thumbnail.png")
+
+    /** preferPicture が true なら、絵が入っているときは形を組み立てない(一覧の絵を作るとき用)。 */
+    fun load3mf(input: InputStream, preferPicture: Boolean = false): ThreeMf {
         val zip = ZipInputStream(BufferedInputStream(input, 1 shl 16))
-        var model: ByteArray? = null
+        // 形が 3d/3dmodel.model の外(3D/Objects/*.model)に分かれていることがある(Bambu Studio など)
+        val models = LinkedHashMap<String, ByteArray>()
+        var print: PrintInfo? = null
+        var picture: ByteArray? = null
+        var rank = pictures.size
+        val plates = java.util.TreeMap<Int, String>() // プレート番号 → zip の中の名前
         while (true) {
             val e = zip.nextEntry ?: break
             val n = e.name.lowercase()
-            if (!e.isDirectory && n.endsWith(".model") && (model == null || n == "3d/3dmodel.model")) {
-                model = zip.readBytes()
-                if (n == "3d/3dmodel.model") break
+            if (e.isDirectory) continue
+            if (n.endsWith(".model")) models[n] = zip.readBytes()
+            else if (n == "metadata/slice_info.config") print = readUpTo(zip, MAX_SLICE_INFO)?.let { PrintInfo.parse(it) }
+            else if (plateGcode.matches(n)) plates[plateGcode.find(n)!!.groupValues[1].toInt()] = e.name
+            else {
+                val i = pictures.indexOf(n)
+                if (i in 0 until rank) readUpTo(zip, MAX_PICTURE)?.let { picture = it; rank = i }
             }
         }
-        val bytes = model ?: throw OpException(Txt(R.string.mesh_formats_030))
-        val objs = HashMap<String, Obj3>()
-        val palettes = HashMap<String, IntArray>() // basematerials / colorgroup の id → 色
-        val build = ArrayList<Pair<String, Affine3>>()
-        val h = object : DefaultHandler() {
+        if (preferPicture && picture != null) return ThreeMf(null, null, print, picture)
+        val gcodes = plates.values.toList()
+        return try {
+            ThreeMf(mesh3mf(models), null, print, picture, gcodes)
+        } catch (e: OpException) {
+            ThreeMf(null, e, print, picture, gcodes)
+        }
+    }
+
+    /** max バイトを超える項目は読まない(null)。 */
+    private fun readUpTo(input: InputStream, max: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            if (out.size() + n > max) return null
+            out.write(buf, 0, n)
+        }
+    }
+
+    private fun mesh3mf(models: LinkedHashMap<String, ByteArray>): Mesh {
+        val root = if ("3d/3dmodel.model" in models) "3d/3dmodel.model"
+        else models.keys.firstOrNull() ?: throw OpException(Txt(R.string.mesh_formats_030))
+        val objs = HashMap<Pair<String, String>, Obj3>() // (ファイル, id) → 部品
+        val build = ArrayList<Ref3>()
+        val wanted = ArrayList<String>() // 読むファイル。指定されたものだけを順に足す
+        wanted.add(root)
+        fun handler(file: String) = object : DefaultHandler() {
+            val palettes = HashMap<String, IntArray>() // basematerials / colorgroup の id → 色
+            fun ref(a: Attributes): Ref3 {
+                val to = a.partPath()?.let { partName(it) } ?: file
+                if (to !in wanted) wanted.add(to)
+                return Ref3(to, a.getValue("objectid") ?: "", Affine3.parse(a.getValue("transform")))
+            }
             var cur: Obj3? = null
             var pal: ArrayList<Int>? = null
             var palId: String? = null
@@ -527,7 +596,7 @@ object MeshFormats {
                 when (name) {
                     "object" -> cur = Obj3(a.getValue("id") ?: "").also {
                         it.pid = a.getValue("pid"); it.pindex = a.getValue("pindex")?.toIntOrNull() ?: 0
-                        objs[it.id] = it
+                        objs[file to it.id] = it
                     }
                     "vertex" -> cur?.let { o ->
                         if (o.nv * 3 + 3 > o.xyz.size) o.xyz = o.xyz.copyOf(maxOf(o.xyz.size * 2, 3 * 1024))
@@ -559,12 +628,12 @@ object MeshFormats {
                         }
                         o.nt++
                     }
-                    "component" -> cur?.comps?.add((a.getValue("objectid") ?: "") to Affine3.parse(a.getValue("transform")))
+                    "component" -> cur?.comps?.add(ref(a))
                     "basematerials", "colorgroup" -> { pal = ArrayList(); palId = a.getValue("id") }
                     "base" -> pal?.add(parseHex(a.getValue("displaycolor")))
                     "color" -> pal?.add(parseHex(a.getValue("color")))
                     "build" -> inBuild = true
-                    "item" -> if (inBuild) build.add((a.getValue("objectid") ?: "") to Affine3.parse(a.getValue("transform")))
+                    "item" -> if (inBuild && file == root) build.add(ref(a))
                 }
             }
 
@@ -579,7 +648,12 @@ object MeshFormats {
         try {
             val f = SAXParserFactory.newInstance()
             f.isNamespaceAware = false
-            f.newSAXParser().parse(ByteArrayInputStream(bytes), h)
+            var i = 0
+            while (i < wanted.size) {
+                val file = wanted[i++]
+                val bytes = models.remove(file) ?: continue
+                f.newSAXParser().parse(ByteArrayInputStream(bytes), handler(file))
+            }
         } catch (e: OpException) {
             throw e
         } catch (e: Exception) {
@@ -602,10 +676,10 @@ object MeshFormats {
                     b.rollbackTo(mark)
                 }
             }
-            if (depth < 8) for ((id, ct) in o.comps) objs[id]?.let { emit(it, ct.then(t), depth + 1) }
+            if (depth < 8) for (c in o.comps) objs[c.file to c.id]?.let { emit(it, c.t.then(t), depth + 1) }
         }
-        if (build.isEmpty()) objs.values.forEach { emit(it, Affine3.IDENTITY, 0) }
-        else for ((id, t) in build) objs[id]?.let { emit(it, t, 0) }
+        if (build.isEmpty()) objs.forEach { (key, o) -> if (key.first == root) emit(o, Affine3.IDENTITY, 0) }
+        else for (r in build) objs[r.file to r.id]?.let { emit(it, r.t, 0) }
         if (tris == 0) throw OpException(Txt(R.string.mesh_formats_032))
         return b.build()
     }
