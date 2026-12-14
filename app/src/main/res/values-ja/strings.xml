@@ -66,7 +66,7 @@
     <string name="screens_001">すべてのファイルへのアクセスが必要です</string>
     <string name="screens_002">ファイルを表示・操作するため、設定で「ファイルへのアクセスを許可」をオンにしてください</string>
     <string name="screens_003">設定を開く</string>
-    <string name="screens_004">前回、アプリが異常終了しました。原因の記録は、「設定」の「異常終了の記録」で確認できます</string>
+    <string name="screens_004">前回、アプリが異常終了しました。原因の記録は、「設定」の「不具合と要望」で確認できます</string>
     <string name="screens_005">新しいフォルダ</string>
     <plurals name="selection_count"><item quantity="other">%1$d件を選択</item></plurals>
     <plurals name="selection_total"><item quantity="other">全%1$d件</item></plurals>
@@ -536,7 +536,7 @@
     <string name="formats_ui_037">CAD の図面</string>
     <string name="formats_ui_038">DWG は形式が公開されていないため表示できません。DXF に書き出すと見られます</string>
     <string name="formats_ui_039">3D モデル</string>
-    <string name="formats_ui_040">指で回して見られます。左下のボタンで、元の向きに戻せます</string>
+    <string name="formats_ui_040">指で回して見られます。左下のボタンで、元の向きに戻せます。一覧には形の絵を出します(20MB まで)。スライスした 3MF は、印刷時間と材料の量を表示し、「層」に切り替えられます</string>
     <string name="formats_ui_041">書庫・アプリ</string>
     <string name="formats_ui_042">中身の一覧を見て、1 つずつ取り出せます。圧縮もできます</string>
     <string name="formats_ui_043">7z・RAR</string>
@@ -1996,7 +1996,7 @@
     <string name="gcode_layers">層</string>
     <string name="gcode_text">文字</string>
     <string name="gcode_view">表示</string>
-    <string name="gcode_formats">1 層ずつ、線の種類を色分けして見られます。スライスした 3MF でも、「層」に切り替えて見られます</string>
+    <string name="gcode_formats">立体で、1 層ずつ見られます。線の種類を色分けします。回転・拡大と、自動再生ができます</string>
     <string name="gcode_angle_top">真上</string>
     <string name="gcode_angle_diagonal">斜め</string>
     <string name="gcode_angle_side">横</string>

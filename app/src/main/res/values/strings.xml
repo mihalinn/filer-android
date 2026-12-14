@@ -81,7 +81,7 @@
     <string name="screens_001">Access to all files is required</string>
     <string name="screens_002">To show and manage files, turn on “Allow access to manage all files” in Settings</string>
     <string name="screens_003">Open Settings</string>
-    <string name="screens_004">The app crashed last time. You can check the cause in Settings under “Crash log”</string>
+    <string name="screens_004">The app crashed last time. You can check the cause in Settings under “Problems and requests”</string>
     <string name="screens_005">New folder</string>
     <plurals name="selection_count">
         <item quantity="one">%1$d selected</item>
@@ -632,7 +632,7 @@
     <string name="formats_ui_037">CAD drawings</string>
     <string name="formats_ui_038">DWG cannot be shown because its format is not public. Export it to DXF to view it</string>
     <string name="formats_ui_039">3D models</string>
-    <string name="formats_ui_040">You can rotate them with your finger. The button at the bottom left resets the view</string>
+    <string name="formats_ui_040">Rotate with your finger. The button at the bottom left restores the original view. The list shows a shape thumbnail (up to 20 MB). Sliced 3MF files show print time and filament amount, and can switch to Layers</string>
     <string name="formats_ui_041">Archives and apps</string>
     <string name="formats_ui_042">View the list of contents and extract items one by one. You can also compress</string>
     <string name="formats_ui_043">7z, RAR</string>
@@ -2199,7 +2199,7 @@
     <string name="gcode_layers">Layers</string>
     <string name="gcode_text">Text</string>
     <string name="gcode_view">View</string>
-    <string name="gcode_formats">View layer by layer, coloured by line type. Sliced 3MF files can also switch to Layers</string>
+    <string name="gcode_formats">View in 3D, layer by layer, coloured by line type. Rotate, zoom and play the layers</string>
     <string name="gcode_angle_top">Top</string>
     <string name="gcode_angle_diagonal">Angled</string>
     <string name="gcode_angle_side">Side</string>
