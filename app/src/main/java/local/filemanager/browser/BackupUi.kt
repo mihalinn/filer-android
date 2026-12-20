@@ -101,7 +101,7 @@ internal class BackupUi(
         step = Step.Working
         scope.launch {
             val bytes = withContext(Dispatchers.IO) {
-                runCatching {
+                runLogged("BackupUi") {
                     fs.open(item.path).use { input ->
                         val out = java.io.ByteArrayOutputStream()
                         val buf = ByteArray(8192)
@@ -149,7 +149,7 @@ internal class BackupUi(
     private fun applyImport(data: BackupData, replace: Boolean) {
         step = Step.Working
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { BackupManager.apply(app, data, replace) }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runLogged("BackupUi") { BackupManager.apply(app, data, replace) }.isSuccess }
             if (!ok) { step = Step.None; toast(R.string.backup_err_bad); return@launch }
             toast(R.string.backup_imported)
             delay(700)

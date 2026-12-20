@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 private sealed interface PassLoad {
     data object Busy : PassLoad
     data class Ok(val pass: Pass, val images: Map<String, Bitmap>) : PassLoad
-    data class Fail(val message: String) : PassLoad
+    data class Fail(override val message: String) : PassLoad, LoadFailure
 }
 
 private fun loadPass(fs: Fs, item: FileItem): PassLoad {
@@ -52,7 +52,7 @@ private fun loadPass(fs: Fs, item: FileItem): PassLoad {
         val reader = ZipReader(src)
         val byName = reader.entries.associateBy { ZipTree.clean(it.name) }
         val read: (String) -> ByteArray? = { name ->
-            byName[name]?.takeIf { it.size <= 8L * 1024 * 1024 }?.let { e -> runCatching { reader.open(e).use { it.readBytes() } }.getOrNull() }
+            byName[name]?.takeIf { it.size <= 8L * 1024 * 1024 }?.let { e -> runLogged("PkpassUi") { reader.open(e).use { it.readBytes() } }.getOrNull() }
         }
         val pass = Pkpass.parse(byName.keys, read)
         val images = HashMap<String, Bitmap>()
@@ -64,8 +64,10 @@ private fun loadPass(fs: Fs, item: FileItem): PassLoad {
         }
         PassLoad.Ok(pass, images)
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         PassLoad.Fail(e.message ?: Txt(R.string.pkpass_ui_002))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         PassLoad.Fail(Txt(R.string.pkpass_ui_003, e.message ?: e.javaClass.simpleName))
     } finally {
         src.close()
@@ -76,7 +78,7 @@ private fun loadPass(fs: Fs, item: FileItem): PassLoad {
 @Composable
 internal fun PkpassPane(fs: Fs, item: FileItem) {
     val load = produceState<PassLoad>(PassLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadPass(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("パスの解析") { loadPass(fs, item) } }
     }.value
     when (load) {
         PassLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }

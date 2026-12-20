@@ -10,8 +10,8 @@ android {
         applicationId 'local.filemanager'
         minSdk 30
         targetSdk 34
-        versionCode 181
-        versionName '1.13.2'
+        versionCode 227
+        versionName '1.19.7'
         // 同梱するFFmpegの部品(約15MB)は、今のスマホで使う arm64 だけにする
         ndk { abiFilters 'arm64-v8a' }
     }
@@ -40,6 +40,8 @@ android {
         // インターレース解除を足して作り直した libmedia3ext.so(native/README.txt)を、nextlib 同梱のものより優先する
         jniLibs { pickFirsts += ['**/libmedia3ext.so'] }
         resources {
+            // BouncyCastle の耐量子署名(Picnic)の表。NAS 接続の部品が引き込むだけで使わない(約 1.2MB)
+            excludes += ['org/bouncycastle/pqc/crypto/picnic/**']
             excludes += ['META-INF/versions/**', 'META-INF/DEPENDENCIES', 'META-INF/{AL2.0,LGPL2.1}', 'META-INF/*.kotlin_module', 'META-INF/INDEX.LIST']
         }
     }
@@ -71,6 +73,8 @@ dependencies {
     implementation 'com.github.junrar:junrar:8.1.2'
     // PDF の文字を取り出す(コピー用)。表示は端末の PdfRenderer のまま。Bouncy Castle は、すでに入れている新しい版を使うので、重ならないよう外す(暗号化された PDF の文字は取り出さない)
     implementation 'io.legere:pdfiumandroid:1.0.35'
+    // 地図の表示(MapLibre Native。BSD-2)。Vulkan 必須の印が付かない OpenGL 版を使う。PMTiles・MBTiles・GeoJSON を描く
+    implementation 'org.maplibre.gl:android-sdk-opengl:13.8.0'
     // SVG の表示(外部のファイルや通信は使わない)
     implementation 'com.caverock:androidsvg-aar:1.4'
     // 写真の情報(EXIF)の読み取り
@@ -80,5 +84,7 @@ dependencies {
 
 // nextlib は Kotlin 2.1 でビルドされている。この版のコンパイラは新しい標準ライブラリのメタデータを読めないので、標準ライブラリは今の版に固定する
 configurations.all {
-    resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:1.9.22', 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.22', 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.22'
+    resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:1.9.22', 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.22', 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.22',
+        // MapLibre が引き込む新しい coroutines(Kotlin 2 製)は、この版のコンパイラが読めずに落ちるので、今までの版に固定する
+        'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1', 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.1'
 }

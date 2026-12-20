@@ -63,7 +63,7 @@ class BdavTest {
         assertTrue(Shims.needed("a.M2TS"))
         assertTrue(Shims.needed("x.mts"))
         assertTrue(Shims.needed("a.AIFF"))
-        assertFalse(Shims.needed("a.ts"))
+        assertTrue(Shims.needed("a.ts")) // 録画の TS は、長さが読めるよう範囲を整える(TsWindow)
         assertFalse(Shims.needed("a.mp4"))
     }
 
@@ -194,5 +194,103 @@ class ShimSampleTest {
         assertNotNull(shim)
         java.io.File(output!!).outputStream().use { o -> o.write(shim!!.reader(0, shim.size).readAll(64 * 1024)) }
         println("converted ${f.name}: ${f.length()} -> ${shim!!.size}")
+    }
+}
+
+class TsWindowTest {
+    private fun pkt(pid: Int, pusi: Boolean = false, pcr: Boolean = false, payload: ByteArray = ByteArray(0), fill: Int = 0xFF): ByteArray {
+        val b = ByteArray(188) { fill.toByte() }
+        b[0] = 0x47
+        b[1] = (((if (pusi) 0x40 else 0) or (pid shr 8))).toByte()
+        b[2] = pid.toByte()
+        if (pcr) {
+            b[3] = 0x20 // アダプテーションのみ
+            b[4] = 183.toByte()
+            b[5] = 0x10
+        } else {
+            b[3] = 0x10
+            payload.copyInto(b, 4)
+        }
+        return b
+    }
+
+    private fun pat(pmtPid: Int) = pkt(
+        0, true,
+        payload = byteArrayOf(0, 0, 0xB0.toByte(), 13, 0, 1, 0xC1.toByte(), 0, 0, 0, 1, (0xE0 or (pmtPid shr 8)).toByte(), pmtPid.toByte(), 0, 0, 0, 0),
+    )
+
+    private fun pmt(pmtPid: Int, pcrPid: Int) = pkt(
+        pmtPid, true,
+        payload = byteArrayOf(0, 2, 0xB0.toByte(), 18, 0, 1, 0xC1.toByte(), 0, 0, (0xE0 or (pcrPid shr 8)).toByte(), pcrPid.toByte(), 0xF0.toByte(), 0, 2, 0xE1.toByte(), 0x40, 0xF0.toByte(), 0, 0, 0, 0, 0),
+    )
+
+    /** n パケットの TS。PAT/PMT を先頭に置き、PCR を firstPcr から spacing パケットおきに入れる。 */
+    private fun ts(n: Int, firstPcr: Int, spacing: Int, lastPcr: Int = Int.MAX_VALUE): ByteArray {
+        val o = ByteArrayOutputStream()
+        for (i in 0 until n) {
+            val p = when {
+                i == 0 -> pat(0x100)
+                i == 1 -> pmt(0x100, 0x111)
+                i >= firstPcr && (i - firstPcr) % spacing == 0 && i <= lastPcr -> pkt(0x111, pcr = true)
+                else -> pkt(0x140, fill = i and 0x7F)
+            }
+            o.write(p)
+        }
+        return o.toByteArray()
+    }
+
+    private fun wrap(name: String, data: ByteArray): Shim = Shims.detect(name, Mem(data))!!
+
+    @Test
+    fun 末尾のPCRが遠いとき_その直後を終わりにする() {
+        // PCR が 850 パケット(約 160KB)おき。最後の PCR は 2000+... の位置で、そのあと 800 パケットほど PCR が無い
+        val data = ts(5000, firstPcr = 50, spacing = 850, lastPcr = 4300)
+        val lastIdx = (50..4300 step 850).last()
+        val shim = wrap("a1.ts", data)
+        assertEquals((lastIdx + 1) * 188L, shim.size)
+        assertArrayEquals(data.copyOf((lastIdx + 1) * 188), shim.reader(0, shim.size).readAll())
+    }
+
+    @Test
+    fun 末尾のPCRが近ければ_そのまま() {
+        val data = ts(5000, firstPcr = 50, spacing = 100)
+        val shim = wrap("a2.m2ts", data)
+        assertEquals(5000 * 188L, shim.size)
+    }
+
+    @Test
+    fun 最初のPCRが遠いとき_手前を読み飛ばす() {
+        val data = ts(5000, firstPcr = 900, spacing = 100)
+        val shim = wrap("a3.ts", data)
+        assertEquals((5000 - 896) * 188L, shim.size)
+        assertArrayEquals(data.copyOfRange(896 * 188, data.size), shim.reader(0, shim.size).readAll())
+        // 途中からの読み出し
+        assertArrayEquals(data.copyOfRange(896 * 188 + 1000, 896 * 188 + 2000), shim.reader(1000, 1000).readAll())
+    }
+
+    @Test
+    fun 見つからなければ何もしない() {
+        // PAT/PMT が無い(中身が番号で埋まっているだけ)
+        val o = ByteArrayOutputStream()
+        for (i in 0 until 3000) o.write(pkt(0x140, fill = i and 0x7F))
+        assertEquals(3000 * 188L, wrap("a4.ts", o.toByteArray()).size)
+        // 小さいファイルも何もしない
+        assertEquals(100 * 188L, wrap("a5.ts", ts(100, 10, 10)).size)
+    }
+
+    @Test
+    fun TSでない_ts拡張子は対象外() {
+        assertNull(Shims.detect("a6.ts", Mem(ByteArray(5000) { 'a'.code.toByte() })))
+    }
+
+    @Test
+    fun BDAVでも同じく整える() {
+        val ts = ts(5000, firstPcr = 50, spacing = 850, lastPcr = 4300)
+        val o = ByteArrayOutputStream()
+        for (i in 0 until 5000) { o.write(byteArrayOf(0, 0, 0, i.toByte())); o.write(ts, i * 188, 188) }
+        val lastIdx = (50..4300 step 850).last()
+        val shim = wrap("a7.m2ts", o.toByteArray())
+        assertEquals((lastIdx + 1) * 188L, shim.size)
+        assertArrayEquals(ts.copyOf((lastIdx + 1) * 188), shim.reader(0, shim.size).readAll())
     }
 }

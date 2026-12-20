@@ -40,15 +40,17 @@ private const val HTML_MAX_BYTES = 8 * 1024 * 1024
 private sealed interface HtmlLoad {
     data object Busy : HtmlLoad
     data class Ok(val html: String) : HtmlLoad
-    data class Fail(val message: String) : HtmlLoad
+    data class Fail(override val message: String) : HtmlLoad, LoadFailure
 }
 
 private fun readHtml(fs: Fs, item: FileItem): HtmlLoad = try {
     val (bytes, truncated) = fs.open(item.path).use { TextDecode.readUpTo(it, HTML_MAX_BYTES) }
     HtmlLoad.Ok(TextDecode.decode(bytes, truncated).text)
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     HtmlLoad.Fail(e.message ?: Txt(R.string.html_ui_001))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     HtmlLoad.Fail(Txt(R.string.html_ui_002))
 }
 
@@ -83,7 +85,7 @@ private fun serve(fs: Fs, htmlPath: String, requestPath: String, dark: Boolean):
 @Composable
 internal fun HtmlPane(fs: Fs, item: FileItem, js: Boolean, net: Boolean, dark: Boolean = false) {
     val load = produceState<HtmlLoad>(HtmlLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { readHtml(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("HTML の読み込み") { readHtml(fs, item) } }
     }.value
     when (load) {
         HtmlLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }
@@ -168,7 +170,7 @@ private fun HtmlWeb(fs: Fs, item: FileItem, source: String, js: Boolean, net: Bo
             onDismissRequest = { pending = null },
             title = { Text(Txt(R.string.html_ui_003)) },
             text = { Text(url, fontSize = 13.sp) },
-            confirmButton = { TextButton(onClick = { runCatching { uri.openUri(url) }; pending = null }) { Text(Txt(R.string.html_ui_004)) } },
+            confirmButton = { TextButton(onClick = { runLogged("HtmlUi") { uri.openUri(url) }; pending = null }) { Text(Txt(R.string.html_ui_004)) } },
             dismissButton = { TextButton(onClick = { pending = null }) { Text(Txt(R.string.html_ui_005)) } },
         )
     }

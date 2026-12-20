@@ -61,7 +61,7 @@ private sealed interface OfficeLoad {
     data class Word(val doc: DocxDoc, val read: (String) -> ByteArray?, val src: RandomSource) : OfficeLoad
     /** deck が読めたら位置どおりの表示、読めなかったときは texts(文字だけ)で出す。 */
     data class Slides(val deck: SlideDeck?, val texts: List<Slide>, val read: (String) -> ByteArray?, val src: RandomSource) : OfficeLoad
-    data class Fail(val message: String) : OfficeLoad
+    data class Fail(override val message: String) : OfficeLoad, LoadFailure
 }
 
 private const val OFFICE_ENTRY_LIMIT = 64L * 1024 * 1024
@@ -118,7 +118,7 @@ private fun loadOffice(fs: Fs, item: FileItem, kind: PreviewKind): OfficeLoad {
                 else -> {
                     val ppt = requireOle(bytes, "PowerPoint")
                     // 図形つきで読めればスライドの絵で、読めなければ文字だけの一覧で見せる
-                    val drawn = runCatching { PptDeck.parse(ppt) }.getOrNull()?.takeIf { r -> r.deck.slides.any { it.shapes.isNotEmpty() } }
+                    val drawn = runLogged("OfficeUi") { PptDeck.parse(ppt) }.getOrNull()?.takeIf { r -> r.deck.slides.any { it.shapes.isNotEmpty() } }
                     if (drawn != null) OfficeLoad.Slides(drawn.deck, emptyList(), drawn.read, src)
                     else OfficeLoad.Slides(null, Ppt.parse(ppt), { null }, src)
                 }
@@ -127,7 +127,7 @@ private fun loadOffice(fs: Fs, item: FileItem, kind: PreviewKind): OfficeLoad {
         val reader = ZipReader(src)
         val byName = reader.entries.associateBy { ZipTree.clean(it.name) }
         val read: (String) -> ByteArray? = { name ->
-            byName[name]?.takeIf { it.size <= OFFICE_ENTRY_LIMIT }?.let { e -> runCatching { reader.open(e).use { it.readBytes() } }.getOrNull() }
+            byName[name]?.takeIf { it.size <= OFFICE_ENTRY_LIMIT }?.let { e -> runLogged("OfficeUi") { reader.open(e).use { it.readBytes() } }.getOrNull() }
         }
         when (kind) {
             PreviewKind.XLSX -> {
@@ -163,12 +163,15 @@ private fun loadOffice(fs: Fs, item: FileItem, kind: PreviewKind): OfficeLoad {
             }
         }
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         keepOpen = false
         OfficeLoad.Fail(e.message ?: Txt(R.string.office_ui_008))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         keepOpen = false
         OfficeLoad.Fail(Txt(R.string.office_ui_009, e.message ?: e.javaClass.simpleName))
     } catch (e: OutOfMemoryError) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         keepOpen = false
         OfficeLoad.Fail(Txt(R.string.office_ui_010))
     } finally {
@@ -185,7 +188,7 @@ internal fun OfficePane(fs: Fs, item: FileItem, kind: PreviewKind, fontSp: Int, 
     // 配色はビューアの「配色」(ライト/ダーク)に従う
     val dark = Pv.dark
     val load = produceState<OfficeLoad>(OfficeLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadOffice(fs, item, kind) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("Office 文書の解析") { loadOffice(fs, item, kind) } }
     }.value
     when (load) {
         OfficeLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
@@ -213,7 +216,7 @@ private fun ExcelView(file: SheetBook, fontSp: Int, dark: Boolean, copy: CopyHol
     var sheetIndex by remember { mutableIntStateOf(0) }
     val sheet = produceState<Result<XlsxSheet>?>(null, sheetIndex) {
         value = null
-        value = withContext(Dispatchers.IO) { runCatching { file.load(sheetIndex) } }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("シートの読み込み") { runLogged("OfficeUi") { file.load(sheetIndex) } } }
     }.value
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().belowBars().background(oc.paper)) {

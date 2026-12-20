@@ -4,6 +4,9 @@ package local.filemanager
 enum class PreviewKind {
     PDF, DRAWIO, STL, MODEL, GCODE, PMX, CAD, VCARD, HTML, ZIP, ARCHIVE, COMIC, EPUB, SQLITE, FONT, MHTML, WEBARCHIVE, PKPASS, IWORK, IPA, BUNDLE, APK, XLSX, DOCX, PPTX, ODT, ODS, ODP, RTF, XLS, DOC, PPT, MARKDOWN, CSV, JSON, XML, CODE, TEXT,
 
+    /** 地図(PMTiles・MBTiles・GPX・KML・KMZ・GeoJSON・TCX)。MapLibre で見せる。 */
+    MAP,
+
     /** 拡張子から種類が分からないファイル(PreviewKind.of は返さない。中身を見て決める)。 */
     UNKNOWN;
 
@@ -35,6 +38,7 @@ enum class PreviewKind {
                 ext == "plist" || ext == "mobileconfig" || ext == "mobileprovision" -> XML
                 ext == "db" || ext == "sqlite" || ext == "sqlite3" || ext == "db3" || ext == "s3db" || ext == "sl3" -> SQLITE
                 ext == "ttf" || ext == "otf" || ext == "ttc" -> FONT
+                ext == "pmtiles" || ext == "mbtiles" || ext == "gpx" || ext == "kml" || ext == "kmz" || ext == "geojson" || ext == "tcx" -> MAP
                 Archives.viewerType(name) != null -> ARCHIVE
                 ext == "apks" || ext == "xapk" || ext == "apkm" -> BUNDLE
                 ext == "apk" -> APK

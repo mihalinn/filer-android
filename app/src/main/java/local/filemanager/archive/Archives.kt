@@ -60,6 +60,12 @@ object Archives {
 interface ArchiveSource : Closeable {
     val entries: List<ZipReader.Entry>
     fun open(e: ZipReader.Entry): InputStream
+
+    /**
+     * 一覧の順に、1 つずつ取り出していく用の口(すべて展開)。tar 系は 1 つ取り出すたびに頭から読み直すので、順に読み進める口を別に持つ。
+     * 返した口で取り出した中身は、次の取り出しをするまでの間だけ読める(1 つずつ読み終えてから、次へ進むこと)。
+     */
+    fun sequentialOpener(): (ZipReader.Entry) -> InputStream = { open(it) }
 }
 
 private fun entry(name: String, isDir: Boolean, size: Long, modified: Long, index: Int, encrypted: Boolean = false) =
@@ -244,7 +250,42 @@ private class TarArchive(private val type: ArchiveType, private val src: RandomS
         }
     }
 
-    override fun close() = src.close()
+    override fun sequentialOpener(): (ZipReader.Entry) -> InputStream {
+        var tar: TarArchiveInputStream? = null
+        var at = -1 // いま tar が指している(最後に nextEntry で進んだ)番号
+        seqClosers.add { runCatching { tar?.close() } }
+        return { e ->
+            val want = e.localOffset.toInt()
+            if (tar == null || want <= at) {
+                // 初めて、または後戻り: 頭から読み直す
+                runCatching { tar?.close() }
+                tar = TarArchiveInputStream(tarDecompress(type, SourceInputStream(src)), "UTF-8")
+                at = -1
+            }
+            val t = tar!!
+            try {
+                while (at < want) {
+                    t.nextEntry ?: throw OpException(Txt(R.string.archives_007))
+                    at++
+                }
+            } catch (ex: Exception) {
+                runCatching { t.close() }
+                tar = null
+                throw ex
+            }
+            // 順に読み進める口なので、ここで閉じても tar そのものは閉じない
+            object : FilterInputStream(t) {
+                override fun close() {}
+            }
+        }
+    }
+
+    private val seqClosers = ArrayList<() -> Unit>()
+
+    override fun close() {
+        seqClosers.forEach { it() }
+        src.close()
+    }
 }
 
 /** .gz / .bz2 / .xz 1 つだけを圧縮したもの。中身が 1 つのファイルとして出す。 */

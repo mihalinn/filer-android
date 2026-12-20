@@ -81,7 +81,7 @@ import kotlinx.coroutines.withContext
 private sealed interface PathLoad {
     data object Busy : PathLoad
     data class Ok(val path: Toolpath, val lines: FloatBuffer) : PathLoad
-    data class Fail(val message: String) : PathLoad
+    data class Fail(override val message: String) : PathLoad, LoadFailure
 }
 
 private fun colorOf(t: GType): Color = when (t) {
@@ -114,26 +114,30 @@ internal fun GcodePane(fs: Fs, item: FileItem, entries: List<String>, bars: Bool
     val entry = entries.getOrNull(plate)
     val load = produceState<PathLoad>(PathLoad.Busy, item.path, entry) {
         value = PathLoad.Busy
-        value = withContext(Dispatchers.IO) {
+        value = withContext(Dispatchers.IO) { DebugMode.stage("G-code の解析") {
             try {
                 val path = fs.open(item.path).use { input ->
                     if (entry == null) Gcode.parse(input) { ensureActive() } else Gcode.parseEntry(input, entry) { ensureActive() }
                 }
-                val data = GcodeView.instances(path)
                 ensureActive()
-                val lines = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-                lines.put(data).flip()
-                PathLoad.Ok(path, lines)
+                // 表示用の領域に直接書く(同じ大きさの FloatArray を作らない)。書き終えたら、座標はもう要らないので手放す
+                val lines = ByteBuffer.allocateDirect(path.layers.last().end * GcodeView.FLOATS_PER_LINE * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                GcodeView.fill(path, lines)
+                lines.flip()
+                PathLoad.Ok(path.withoutGeometry(), lines)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: OpException) {
+                DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
                 PathLoad.Fail(e.message ?: Txt(R.string.model_ui_001))
             } catch (e: Exception) {
+                DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
                 PathLoad.Fail(e.message ?: Txt(R.string.model_ui_002))
             } catch (e: OutOfMemoryError) {
+                DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
                 PathLoad.Fail(Txt(R.string.gcode_too_big))
             }
-        }
+        } }
     }.value
 
     Column(

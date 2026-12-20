@@ -28,7 +28,10 @@ class Toolpath(
     val minY: Float,
     val maxX: Float,
     val maxY: Float,
-)
+) {
+    /** 線の座標(xy)を手放した写し。座標を表示用の領域に移したあと、メモリを空けるために使う(層・種類・範囲はそのまま)。 */
+    fun withoutGeometry() = Toolpath(FloatArray(0), types, widths, layers, minX, minY, maxX, maxY)
+}
 
 /**
  * G-code を読んで、層ごとの線にする。Android に依存しない。
@@ -121,9 +124,9 @@ object Gcode {
                     c.startsWith("TYPE:") -> type = typeOf(c.substring(5))
                     // Bambu は LINE_WIDTH、Orca・Prusa は WIDTH。ノズルが細いと、幅も細い
                     c.startsWith("LINE_WIDTH:") || c.startsWith("WIDTH:") ->
-                        c.substringAfter(':').trim().toFloatOrNull()?.let { if (it > 0f) width = (it * 100 + 0.5f).toInt().coerceIn(5, 255) }
+                        parseFloatOrNull(c.substringAfter(':').trim())?.let { if (it > 0f) width = (it * 100 + 0.5f).toInt().coerceIn(5, 255) }
                     c.startsWith("Z_HEIGHT:") || c.startsWith("Z:") ->
-                        if (marked && zs.isNotEmpty()) c.substringAfter(':').trim().toFloatOrNull()?.let { zs[zs.lastIndex] = it }
+                        if (marked && zs.isNotEmpty()) parseFloatOrNull(c.substringAfter(':').trim())?.let { zs[zs.lastIndex] = it }
                 }
                 continue
             }
@@ -148,7 +151,7 @@ object Gcode {
                 if (k !in 'A'..'Z') continue
                 val from = i
                 while (i < line.length && (line[i] in '0'..'9' || line[i] == '.' || line[i] == '-' || line[i] == '+')) i++
-                val v = line.substring(from, i).toDoubleOrNull() ?: continue
+                val v = parseDoubleOrNull(line.substring(from, i)) ?: continue
                 if (!v.isFinite() || abs(v) > 1e6) continue
                 when (k) {
                     'X' -> px = v

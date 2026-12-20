@@ -37,7 +37,8 @@ internal object HomeLayout {
     fun decodeShortcuts(s: String): List<HomeShortcut> = s.split('\n').mapNotNull {
         val p = it.split('\t')
         if (p.size == 3 && p[0].isNotEmpty()) HomeShortcut(p[0], p[1], p[2]) else null
-    }
+        // 同じ id が 2 つあると、ホームの一覧(キーが重なると落ちる)が作れない。読み込んだバックアップなどに備えて 1 つにする
+    }.distinctBy { it.id }
 
     /** 列の数から、タイルの絵の枠の大きさ(dp)。4 列で 66dp が基準。 */
     fun frameDp(cols: Int): Int = (66 * 4f / cols).toInt().coerceIn(52, 88)

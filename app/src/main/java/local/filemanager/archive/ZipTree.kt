@@ -21,7 +21,7 @@ class FileRandomSource(file: File) : RandomSource {
 
 /** fs 上のファイルを、好きな位置から読める形で開く。端末内はファイルから、NAS は Fs から。開けなければ null。 */
 fun openSource(fs: Fs, path: String): RandomSource? =
-    if (fs.isLocal) runCatching { FileRandomSource(File(path)) }.getOrNull() else fs.openRandom(path)
+    if (fs.isLocal) runLogged("ZipTree") { FileRandomSource(File(path)) }.getOrNull() else fs.openRandom(path)
 
 /** ZIP の中身の一覧を、フォルダごとの階層にして見せるための整理。Android に依存しない。 */
 object ZipTree {

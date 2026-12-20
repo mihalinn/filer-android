@@ -126,7 +126,7 @@ private fun HLine.toAnnotated(): AnnotatedString = buildAnnotatedString {
 
 private fun openLink(handler: UriHandler, url: String) {
     val ok = url.startsWith("http://") || url.startsWith("https://") || url.startsWith("mailto:") || url.startsWith("tel:")
-    if (ok) runCatching { handler.openUri(url) }
+    if (ok) runLogged("PreviewUi") { handler.openUri(url) }
 }
 
 /** 文字の中のリンクをタップで開く。リンク以外をタップしたときは onTap(操作バーの表示切り替え)。 */
@@ -178,7 +178,7 @@ internal fun runsToAnnotated(runs: List<Run>): AnnotatedString = buildAnnotatedS
 private sealed interface DocLoad {
     data object Busy : DocLoad
     data class Ok(val text: String, val charset: String, val truncated: Boolean, val limitMb: Int) : DocLoad
-    data class Fail(val message: String) : DocLoad
+    data class Fail(override val message: String) : DocLoad, LoadFailure
 }
 
 private sealed interface DocView {
@@ -198,6 +198,7 @@ private fun readDoc(fs: Fs, item: FileItem, kind: PreviewKind): DocLoad = try {
     val r = TextDecode.decode(bytes, truncated)
     DocLoad.Ok(r.text, r.charsetName, truncated, limit / 1024 / 1024)
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     DocLoad.Fail(e.message ?: Txt(R.string.preview_ui_001))
 }
 
@@ -221,7 +222,7 @@ private fun highlightText(text: String, ext: String): List<HLine> {
     return Highlight.splitLines(text, Highlight.spans(text, lang))
 }
 
-private fun deriveView(text: String, name: String, kind: PreviewKind, raw: Boolean): DocView {
+private fun deriveView(text: String, name: String, kind: PreviewKind, raw: Boolean, truncated: Boolean = false): DocView {
     val ext = FileOps.extensionOf(name)
     if (!raw) {
         when (kind) {
@@ -229,11 +230,18 @@ private fun deriveView(text: String, name: String, kind: PreviewKind, raw: Boole
             PreviewKind.CSV -> return DocView.Grid(Csv.parse(text, Csv.detectDelimiter(text, ext)))
             PreviewKind.JSON -> {
                 val p = Pretty.json(text)
+                if (p == null && truncated) {
+                    // 大きなファイルの先頭だけを読んだもの。途中で切れていても、読めた所までは整えて見せる
+                    Pretty.jsonPartial(text)?.let { return DocView.Lines(highlightText(it, "json"), Txt(R.string.preview_ui_partial)) }
+                }
                 return if (p != null) DocView.Lines(highlightText(p, "json"), Txt(R.string.preview_ui_002))
                 else DocView.Lines(highlightText(text, "json"), Txt(R.string.preview_ui_003))
             }
             PreviewKind.XML -> {
                 val p = Pretty.xml(text)
+                if (p == null && truncated) {
+                    Pretty.xml(text, lenient = true)?.let { return DocView.Lines(highlightText(it, "xml"), Txt(R.string.preview_ui_partial)) }
+                }
                 return if (p != null) DocView.Lines(highlightText(p, "xml"), Txt(R.string.preview_ui_004))
                 else DocView.Lines(highlightText(text, "xml"), Txt(R.string.preview_ui_005))
             }
@@ -255,7 +263,7 @@ internal fun DocPane(
     copy: CopyHolder? = null,
 ) {
     val load = produceState<DocLoad>(DocLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { readDoc(fs, item, kind) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("文書の読み込み") { readDoc(fs, item, kind) } }
     }
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
         when (val s = load.value) {
@@ -263,7 +271,7 @@ internal fun DocPane(
             is DocLoad.Fail -> Text(s.message, color = Pv.text, modifier = Modifier.align(Alignment.Center).padding(32.dp))
             is DocLoad.Ok -> {
                 val view = produceState<DocView?>(null, s, raw) {
-                    value = withContext(Dispatchers.Default) { deriveView(s.text, item.name, kind, raw) }
+                    value = withContext(Dispatchers.Default) { deriveView(s.text, item.name, kind, raw, s.truncated) }
                 }.value
                 if (view == null) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center), color = Pv.text)

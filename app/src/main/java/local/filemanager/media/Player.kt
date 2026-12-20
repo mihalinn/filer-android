@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import android.widget.Toast
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
@@ -70,6 +75,18 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun Player.videoDisabled(): Boolean = trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+
+/** 映像だけ入り切りする(音は続く)。すでにその状態なら何もしない。 */
+private fun Player.setVideoEnabled(on: Boolean) {
+    if (videoDisabled() == !on) return
+    DebugMode.d("再生") { if (on) "映像を入れ直す" else "映像を止める(画面が無い間)" }
+    runCatching { trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build() }
+}
+
+/** 「再生したまま一覧に戻る」の案内を、起動してから一度だけ出す。 */
+private var keepNoticeShown = false
+
 /** 再生速度の選択肢(倍)。メニューの並びと同じ。 */
 private val PLAY_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -83,7 +100,7 @@ private sealed interface SubState {
 
 /** 動画・音声を、アプリの中で再生する画面。同じフォルダの同じ種類のファイルを、前後に送れる。 */
 @Composable
-internal fun PlayerScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose: () -> Unit) {
+internal fun PlayerScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose: () -> Unit, keepPlaying: () -> Unit = onClose) {
     val sub by produceState<SubState>(SubState.Looking, req) {
         value = SubState.Done(withContext(Dispatchers.IO) { findSubtitles(req.fs, req.files[req.index]) })
     }
@@ -91,13 +108,13 @@ internal fun PlayerScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClo
         SubState.Looking -> Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Color.White)
         }
-        is SubState.Done -> PlayerBody(vm, req, s.subs, onClose)
+        is SubState.Done -> PlayerBody(vm, req, s.subs, onClose, keepPlaying)
     }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: List<SideSub>, onClose: () -> Unit) {
+private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: List<SideSub>, onClose: () -> Unit, keepPlaying: () -> Unit) {
     val ctx = LocalContext.current
     val activity = remember(ctx) { ctx.findActivity() }
     val isAudio = req.files[req.index].kind == FileKind.AUDIO
@@ -190,7 +207,8 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
 
             override fun onTracksChanged(tracks: Tracks) {
                 trackInfo = tracks
-                videoNote = if (isAudio) null else videoProblem(tracks)
+                // 映像を(画面が無い間)わざと止めているときは、「再生できない」とは出さない
+                videoNote = if (isAudio || player.videoDisabled()) null else videoProblem(tracks)
             }
 
             override fun onPlayerError(e: PlaybackException) {
@@ -212,13 +230,17 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
         player.addListener(l)
         // 続いている再生につないだときのために、いまの状態を取り込む
         PlaybackHolder.attachUi()
+        // 画面が無い間に映像を止めていたら、画面が戻ったのでここで入れ直す
+        if (!isAudio) player.setVideoEnabled(true)
         trackInfo = player.currentTracks
         tags = player.mediaMetadata
-        videoNote = if (isAudio) null else videoProblem(player.currentTracks)
+        videoNote = if (isAudio || player.videoDisabled()) null else videoProblem(player.currentTracks)
         updateRatio(player.videoSize)
         onDispose {
             player.removeListener(l)
             // 再生は止めない(止めるのは、画面を閉じたときの PlaybackHolder.stop)
+            // 画面が無いのに映像を解読し続けないよう、映像だけ止める(戻ってきたら、画面側が入れ直す)
+            if (!isAudio && PlaybackHolder.player === player) player.setVideoEnabled(false)
             PlaybackHolder.detachUi()
             // 全画面にしていたら、向きを元に戻す
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -230,14 +252,20 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
     DisposableEffect(owner, player) {
         fun videoOff(off: Boolean) {
             if (isAudio) return
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off).build()
+            player.setVideoEnabled(!off)
         }
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) videoOff(true) else if (e == Lifecycle.Event.ON_START) videoOff(false)
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    // 念のため: 画面が見えているのに映像が止まったままなら、入れ直す(画面の出入りの順序のずれ対策)
+    LaunchedEffect(player) {
+        while (true) {
+            delay(1000)
+            if (!isAudio && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) player.setVideoEnabled(true)
+        }
     }
 
     LaunchedEffect(player) {
@@ -320,7 +348,9 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
         }
         videoNote?.let { note ->
             Column(
-                Modifier.align(Alignment.Center).padding(horizontal = 24.dp).background(Color(0xCC000000)).padding(12.dp),
+                // 操作パネル(中央の再生ボタン)と重ならないよう、出ている間は上へずらす
+                Modifier.align(Alignment.Center).offset(y = if (showControls) (-110).dp else 0.dp)
+                    .padding(horizontal = 24.dp).background(Color(0xCC000000)).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(note, color = Color(0xFFFFE082), fontSize = 13.sp, textAlign = TextAlign.Center)
@@ -329,7 +359,8 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
             }
         }
         error?.let { msg ->
-            Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // エラーのときは操作パネルが必ず出るので、中央の再生ボタンと重ならないよう上へずらす
+            Column(Modifier.align(Alignment.Center).offset(y = (-110).dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(msg, color = Color.White, textAlign = TextAlign.Center)
                 Text(Txt(R.string.player_004), color = Color(0xFFCCCCCC), fontSize = 12.sp, textAlign = TextAlign.Center)
                 TextButton(onClick = { vm.openItem(current, req.fs) }) { Text(Txt(R.string.player_005)) }
@@ -342,6 +373,16 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
                     PlayerMenuButton { menu = true }
                     // プレビューの右上メニュー(ViewerMenu)と同じ見た目。並びも同じで、開く・共有 → 再生 → 表示 → ファイル
                     val playItems = ArrayList<VMenuItem>()
+                    // 再生したまま一覧に戻る(戻るキーは、再生を止めて閉じる)
+                    playItems.add(
+                        VMenuItem.Action(Icons.Default.KeyboardArrowDown, Txt(R.string.player_keep_playing)) {
+                            if (!keepNoticeShown) {
+                                keepNoticeShown = true
+                                Toast.makeText(ctx, Txt(R.string.player_keep_toast), Toast.LENGTH_LONG).show()
+                            }
+                            keepPlaying()
+                        },
+                    )
                     playItems.add(
                         VMenuItem.Segment(Txt(R.string.player_006), PLAY_SPEEDS.map { "%.2g".format(it) }, PLAY_SPEEDS.indexOf(speed)) { i ->
                             speed = PLAY_SPEEDS[i]
@@ -395,16 +436,17 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
 
             PlayerTransport(
                 (if (isAudio) Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 62.dp) else Modifier.align(Alignment.Center)),
-                multi = req.files.size > 1, playing = wantPlay && state != Player.STATE_ENDED,
+                multi = req.files.size > 1, playing = wantPlay && state != Player.STATE_ENDED && error == null,
                 onPrev = { player.seekToPreviousMediaItem(); touch() },
                 onBack10 = { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); touch() },
                 onToggle = {
                     if (state == Player.STATE_ENDED) player.seekToDefaultPosition(0)
                     if (error != null) {
+                        // 再生し直す(エラーの前から再生する状態のままなので、止めずに再生を始める)
                         error = null
                         player.prepare()
-                    }
-                    if (wantPlay && state != Player.STATE_ENDED) player.pause() else player.play()
+                        player.play()
+                    } else if (wantPlay && state != Player.STATE_ENDED) player.pause() else player.play()
                     touch()
                 },
                 onFwd10 = { player.seekTo(player.currentPosition + 10_000); touch() },

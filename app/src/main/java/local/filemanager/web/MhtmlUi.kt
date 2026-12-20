@@ -40,7 +40,7 @@ private const val MHT_LIMIT = 96L * 1024 * 1024
 private sealed interface MhtLoad {
     data object Busy : MhtLoad
     data class Ok(val doc: MhtDoc, val html: String, val base: String) : MhtLoad
-    data class Fail(val message: String) : MhtLoad
+    data class Fail(override val message: String) : MhtLoad, LoadFailure
 }
 
 private fun loadMht(fs: Fs, item: FileItem, web: Boolean): MhtLoad {
@@ -52,8 +52,10 @@ private fun loadMht(fs: Fs, item: FileItem, web: Boolean): MhtLoad {
         val html = Mhtml.rewriteCid(main.text(), "https://$HOST$CID_PATH")
         MhtLoad.Ok(doc, html, main.location ?: doc.pageUrl ?: "https://$HOST/mht/index.html")
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         MhtLoad.Fail(e.message ?: Txt(R.string.mhtml_ui_005))
     } catch (e: OutOfMemoryError) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         MhtLoad.Fail(Txt(R.string.mhtml_ui_006))
     }
 }
@@ -83,7 +85,7 @@ private fun serveMht(doc: MhtDoc, u: Uri, dark: Boolean): WebResourceResponse? {
 @Composable
 internal fun MhtmlPane(fs: Fs, item: FileItem, js: Boolean, wide: Boolean, web: Boolean = false, dark: Boolean = false) {
     val load = produceState<MhtLoad>(MhtLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadMht(fs, item, web) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("MHTML の解析") { loadMht(fs, item, web) } }
     }.value
     when (load) {
         MhtLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }
@@ -170,7 +172,7 @@ private fun MhtWeb(load: MhtLoad.Ok, js: Boolean, wide: Boolean, dark: Boolean) 
             onDismissRequest = { pending = null },
             title = { Text(Txt(R.string.mhtml_ui_007)) },
             text = { Text(url, fontSize = 13.sp) },
-            confirmButton = { TextButton(onClick = { runCatching { uri.openUri(url) }; pending = null }) { Text(Txt(R.string.mhtml_ui_008)) } },
+            confirmButton = { TextButton(onClick = { runLogged("MhtmlUi") { uri.openUri(url) }; pending = null }) { Text(Txt(R.string.mhtml_ui_008)) } },
             dismissButton = { TextButton(onClick = { pending = null }) { Text(Txt(R.string.mhtml_ui_009)) } },
         )
     }

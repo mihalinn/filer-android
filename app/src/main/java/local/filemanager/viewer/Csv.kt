@@ -83,7 +83,7 @@ object Csv {
         var started = false // いまの行に、何か(区切りや引用符を含む)が出てきた
         var truncated = false
         val n = text.length
-        var i = if (text.startsWith("﻿")) 1 else 0
+        var i = if (text.startsWith("\uFEFF")) 1 else 0
 
         fun endRow() {
             row.add(cell.toString())

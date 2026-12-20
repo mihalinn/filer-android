@@ -64,27 +64,28 @@ private class EpubSource(val handle: ArchiveHandle, val book: EpubBook) {
         val e = byName[ZipTree.clean(path)] ?: return null
         if (e.size > EPUB_ENTRY_MAX) return null
         // 書庫は同時に 2 か所を読めないので、順番に読む
-        return synchronized(handle) { runCatching { handle.source.open(e).use { it.readBytes() } }.getOrNull() }
+        return synchronized(handle) { runLogged("EpubUi") { handle.source.open(e).use { it.readBytes() } }.getOrNull() }
     }
 }
 
 private sealed interface EpubLoad {
     data object Busy : EpubLoad
     data class Ok(val src: EpubSource) : EpubLoad
-    data class Fail(val message: String) : EpubLoad
+    data class Fail(override val message: String) : EpubLoad, LoadFailure
 }
 
 private fun openEpub(ctx: android.content.Context, fs: Fs, item: FileItem): EpubLoad {
     val handle = try {
         ArchiveOpener.open(fs, item, ctx.cacheDir)
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return EpubLoad.Fail(e.message ?: Txt(R.string.epub_ui_001))
     }
     return try {
         val byName = handle.source.entries.associateBy { ZipTree.clean(it.name) }
         val book = Epub.parse { p ->
             byName[ZipTree.clean(p)]?.takeIf { it.size <= EPUB_ENTRY_MAX }
-                ?.let { e -> runCatching { handle.source.open(e).use { it.readBytes() } }.getOrNull() }
+                ?.let { e -> runLogged("EpubUi") { handle.source.open(e).use { it.readBytes() } }.getOrNull() }
         }
         if (book.spine.isEmpty()) {
             handle.close()
@@ -93,12 +94,15 @@ private fun openEpub(ctx: android.content.Context, fs: Fs, item: FileItem): Epub
             EpubLoad.Ok(EpubSource(handle, book))
         }
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         handle.close()
         EpubLoad.Fail(e.message ?: Txt(R.string.epub_ui_003))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         handle.close()
         EpubLoad.Fail(Txt(R.string.epub_ui_004, e.message ?: e.javaClass.simpleName))
     } catch (e: OutOfMemoryError) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         handle.close()
         EpubLoad.Fail(Txt(R.string.epub_ui_005))
     }
@@ -130,7 +134,7 @@ private fun serveEpub(src: EpubSource, path: String, dark: Boolean, cssHeight: I
 internal fun EpubPane(fs: Fs, item: FileItem, bars: Boolean, fontSp: Int, onTap: () -> Unit) {
     val ctx = LocalContext.current
     val load = produceState<EpubLoad>(EpubLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { openEpub(ctx, fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("EPUB を開く") { openEpub(ctx, fs, item) } }
     }.value
     when (load) {
         EpubLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }
@@ -229,18 +233,18 @@ private fun EpubReader(src: EpubSource, item: FileItem, bars: Boolean, fontSp: I
 
     if (bars) {
         val chapterTitle = book.toc.firstOrNull { it.spineIndex == index }?.title
-            Column(Modifier.fillMaxWidth().background(Pv.bar).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                Text(
-                    (chapterTitle?.let { "$it  " } ?: "") + "${index + 1} / ${book.spine.size}",
-                    color = Pv.barSub, fontSize = 12.sp, maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
-                    TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text(Txt(R.string.epub_ui_006)) }
-                    TextButton(onClick = { tocOpen = true }, enabled = book.toc.isNotEmpty()) { Text(Txt(R.string.epub_ui_007)) }
-                    TextButton(onClick = { infoOpen = true }) { Text(Txt(R.string.epub_ui_008)) }
-                    TextButton(onClick = { go(index + 1) }, enabled = index < book.spine.lastIndex) { Text(Txt(R.string.epub_ui_009)) }
-                }
+        Column(Modifier.fillMaxWidth().background(Pv.bar).padding(horizontal = 6.dp, vertical = 2.dp)) {
+            Text(
+                (chapterTitle?.let { "$it  " } ?: "") + "${index + 1} / ${book.spine.size}",
+                color = Pv.barSub, fontSize = 12.sp, maxLines = 1, modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
+                TextButton(onClick = { go(index - 1) }, enabled = index > 0) { Text(Txt(R.string.epub_ui_006)) }
+                TextButton(onClick = { tocOpen = true }, enabled = book.toc.isNotEmpty()) { Text(Txt(R.string.epub_ui_007)) }
+                TextButton(onClick = { infoOpen = true }) { Text(Txt(R.string.epub_ui_008)) }
+                TextButton(onClick = { go(index + 1) }, enabled = index < book.spine.lastIndex) { Text(Txt(R.string.epub_ui_009)) }
             }
+        }
     }
     }
 
@@ -300,7 +304,7 @@ private fun EpubReader(src: EpubSource, item: FileItem, bars: Boolean, fontSp: I
             onDismissRequest = { pending = null },
             title = { Text(Txt(R.string.epub_ui_027)) },
             text = { Text(url, fontSize = 13.sp) },
-            confirmButton = { TextButton(onClick = { runCatching { uri.openUri(url) }; pending = null }) { Text(Txt(R.string.epub_ui_028)) } },
+            confirmButton = { TextButton(onClick = { runLogged("EpubUi") { uri.openUri(url) }; pending = null }) { Text(Txt(R.string.epub_ui_028)) } },
             dismissButton = { TextButton(onClick = { pending = null }) { Text(Txt(R.string.epub_ui_029)) } },
         )
     }

@@ -121,8 +121,33 @@ object ApkBundle {
 
     /** JSON の中の、文字の値(「"key": "…"」)を取り出す。入れ子は見ない簡易版(最初に出てくるもの)。 */
     internal fun jsonString(text: String, key: String): String? {
-        val m = Regex("\"" + Regex.escape(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(text) ?: return null
-        return unescapeJson(m.groupValues[1])
+        // 正規表現だと、長い文字の値でスタックあふれ(落ちる)になるので、文字を順に見る
+        val k = "\"" + key + "\""
+        val n = text.length
+        fun ws(c: Char) = c == ' ' || c in '\t'..'\r'
+        var from = 0
+        while (true) {
+            val at = text.indexOf(k, from)
+            if (at < 0) return null
+            from = at + 1
+            var i = at + k.length
+            while (i < n && ws(text[i])) i++
+            if (i >= n || text[i] != ':') continue
+            i++
+            while (i < n && ws(text[i])) i++
+            if (i >= n || text[i] != '"') continue
+            i++
+            val start = i
+            while (i < n) {
+                val c = text[i]
+                if (c == '\\') {
+                    i += 2
+                    continue
+                }
+                if (c == '"') return unescapeJson(text.substring(start, i))
+                i++
+            }
+        }
     }
 
     internal fun jsonNumber(text: String, key: String): Long? {

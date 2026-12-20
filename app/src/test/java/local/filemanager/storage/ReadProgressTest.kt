@@ -115,4 +115,13 @@ class ReadProgressTest {
         assertNull(ReadFormat.pick(t.active()))
         assertNotNull(t)
     }
+
+    @Test
+    fun progressTextsMatchDownloadDialog() {
+        // ダウンロードの窓と、ビューアの読み込み表示が同じ書き方になる
+        assertEquals(FileOps.formatSize(61_800_000) + " / " + FileOps.formatSize(120_000_000), sizeText(61_800_000, 120_000_000))
+        assertEquals(FileOps.formatSize(500), sizeText(500, -1))
+        assertEquals(FileOps.formatSize(4_500_000) + "/s", speedText(4_500_000))
+        assertEquals("51.35%", percent(0.5135f))
+    }
 }

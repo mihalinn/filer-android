@@ -11,6 +11,8 @@ enum class TextEnc(private val plain: String, val charset: Charset, val bom: Byt
     UTF8_BOM("UTF-8", Charsets.UTF_8, byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())),
     SJIS("Shift_JIS", Charset.forName("windows-31j"), byteArrayOf()),
     EUC("EUC-JP", Charset.forName("EUC-JP"), byteArrayOf()),
+    JIS("ISO-2022-JP", Charset.forName("ISO-2022-JP"), byteArrayOf()),
+    WIN1252("Windows-1252", Charset.forName("windows-1252"), byteArrayOf()),
     UTF16LE("UTF-16 LE", Charsets.UTF_16LE, byteArrayOf(0xFF.toByte(), 0xFE.toByte())),
     UTF16BE("UTF-16 BE", Charsets.UTF_16BE, byteArrayOf(0xFE.toByte(), 0xFF.toByte()));
 
@@ -51,11 +53,13 @@ object TextFile {
             utf16 -> TextEnc.UTF16BE
             r.charsetName.equals("windows-31j", ignoreCase = true) -> TextEnc.SJIS
             r.charsetName.equals("EUC-JP", ignoreCase = true) -> TextEnc.EUC
+            r.charsetName.equals("ISO-2022-JP", ignoreCase = true) -> TextEnc.JIS
+            r.charsetName.equals("windows-1252", ignoreCase = true) -> TextEnc.WIN1252
             else -> TextEnc.UTF8
         }
         // どの文字コードでも読めなかったときは「�」が混ざる。そのまま保存すると元のバイトが失われるので、断る
         if (r.text.indexOf('�') >= 0) {
-            val back = runCatching { raw(r.text, enc) }.getOrNull()
+            val back = runLogged("TextEdit") { raw(r.text, enc) }.getOrNull()
             if (back == null || !back.contentEquals(bytes)) throw OpException(Txt(R.string.text_edit_003))
         }
         var crlf = 0

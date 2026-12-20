@@ -39,9 +39,27 @@ import java.io.File
 
 private const val MIDI_LIMIT = 32L * 1024 * 1024
 
-fun isMidiName(name: String): Boolean = FileOps.extensionOf(name).let { it == "mid" || it == "midi" || it == "kar" || it == "rmi" }
+fun isMidiName(name: String): Boolean = FileOps.extensionOf(name).let { it == "mid" || it == "midi" || it == "kar" || it == "rmi" || it == "rcp" }
+
+/** RCP(レコンポーザーの曲データ)は、MIDI に直したものを端末の一時置き場に作って、それを鳴らす。 */
+private fun rcpPath(ctx: android.content.Context, fs: Fs, item: FileItem): String {
+    if (item.size > 4L * 1024 * 1024) throw OpException(Txt(R.string.midi_play_001))
+    val dir = File(ctx.cacheDir, "midiview").also { it.mkdirs() }
+    val f = File(dir, cacheKey(fs.id, item.path, item.size, item.modified) + ".rcp.mid")
+    if (!(f.exists() && f.length() > 0)) {
+        val smf = Rcp.toSmf(fs.open(item.path).use { it.readBytes() })
+        val part = File(dir, f.name + ".part")
+        part.writeBytes(smf)
+        f.delete()
+        part.renameTo(f)
+    }
+    f.setLastModified(System.currentTimeMillis())
+    trimCacheTree(dir, f, 64L * 1024 * 1024, 24L * 3600 * 1000)
+    return f.path
+}
 
 private fun midiPath(ctx: android.content.Context, fs: Fs, item: FileItem, task: BgTask): String {
+    if (FileOps.extensionOf(item.name) == "rcp") return rcpPath(ctx, fs, item)
     if (fs.isLocal) return item.path
     if (item.size > MIDI_LIMIT) throw OpException(Txt(R.string.midi_play_001))
     val dir = File(ctx.cacheDir, "midiview").also { it.mkdirs() }
@@ -81,7 +99,7 @@ internal fun MidiScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose
         player = mp
         val task = BgTask(Txt(R.string.midi_play_002, item.name), Txt(R.string.midi_play_003, item.name), Txt(R.string.midi_play_004, item.name))
         try {
-            val path = withContext(Dispatchers.IO) { midiPath(ctx, req.fs, item, task) }
+            val path = withContext(Dispatchers.IO) { DebugMode.stage("MIDI の準備") { midiPath(ctx, req.fs, item, task) } }
             mp.setDataSource(path)
             mp.setOnPreparedListener { duration = it.duration; ready = true; it.start(); playing = true }
             mp.setOnCompletionListener {
@@ -104,14 +122,14 @@ internal fun MidiScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose
     }
     LaunchedEffect(playing, player) {
         while (playing) {
-            position = runCatching { player?.currentPosition }.getOrNull() ?: position
+            position = runLogged("MidiPlay") { player?.currentPosition }.getOrNull() ?: position
             delay(250)
         }
     }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_STOP) { runCatching { player?.pause() }; playing = false }
+            if (e == Lifecycle.Event.ON_STOP) { runLogged("MidiPlay") { player?.pause() }; playing = false }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
@@ -120,7 +138,7 @@ internal fun MidiScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose
     fun seekBy(deltaMs: Int) {
         if (!ready) return
         val to = (position + deltaMs).coerceIn(0, duration)
-        runCatching { player?.seekTo(to) }
+        runLogged("MidiPlay") { player?.seekTo(to) }
         position = to
     }
 
@@ -164,7 +182,7 @@ internal fun MidiScreen(vm: FmViewModel, req: FmViewModel.ViewerRequest, onClose
             onToggle = {
                 val p = player
                 if (p != null && ready) {
-                    if (playing) { runCatching { p.pause() }; playing = false } else { runCatching { p.start() }; playing = true }
+                    if (playing) { runLogged("MidiPlay") { p.pause() }; playing = false } else { runLogged("MidiPlay") { p.start() }; playing = true }
                 }
             },
             onFwd10 = { seekBy(10_000) },

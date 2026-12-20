@@ -57,7 +57,7 @@ object Rtf {
 
         fun flushPending() {
             if (pending.size() == 0) return
-            val cs = runCatching { Charset.forName(pendingCharset) }.getOrDefault(Charsets.ISO_8859_1)
+            val cs = runLogged("Rtf") { Charset.forName(pendingCharset) }.getOrDefault(Charsets.ISO_8859_1)
             text.append(String(pending.toByteArray(), cs))
             pending.reset()
         }

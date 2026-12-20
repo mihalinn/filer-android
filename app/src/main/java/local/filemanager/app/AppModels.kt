@@ -30,10 +30,13 @@ sealed interface Screen {
 /** 設定の中の画面。最初の画面(MAIN)で分類を選んで中に入る。parent は「戻る」で行く先。 */
 enum class SettingsPage(private val up: String = "MAIN") {
     MAIN, LIST, LOOK, VIEWER, BACKUP, UPDATE, HELP, ABOUT,
-    LICENSES("ABOUT"), FORMATS("ABOUT"), DEVELOPER("ABOUT");
+    LICENSES("ABOUT"), FORMATS("ABOUT");
 
     val parent: SettingsPage get() = valueOf(up)
 }
+
+/** 検索の結果の上限。これに届いたら「続きがあるかも」と知らせる。 */
+const val SEARCH_LIMIT = 500
 
 /** ビューアの文字の大きさ(sp)の範囲。ビューアのメニューの文字サイズ欄と同じ。 */
 const val VIEWER_FONT_MIN = 9

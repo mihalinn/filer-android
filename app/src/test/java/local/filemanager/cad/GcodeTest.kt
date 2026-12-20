@@ -3,6 +3,7 @@ package local.filemanager
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -99,6 +100,29 @@ class GcodeTest {
         assertEquals(0.42f, d[8], 1e-5f)
         assertEquals(0.22f, d[GcodeView.FLOATS_PER_LINE + 8], 1e-5f)
         assertEquals(0.5f, d[2 * GcodeView.FLOATS_PER_LINE + 8], 1e-5f)
+    }
+
+    @Test
+    fun 表示用のバッファへの書き出しは_instancesと同じ() {
+        // 1 回に書く数(4096)をまたぐ層と、小さな層を混ぜる
+        val g = StringBuilder("M83\n; CHANGE_LAYER\nG1 Z0.2\n")
+        for (i in 1..9000) g.append("G1 X${i % 90} Y${i / 90} E0.1\n")
+        g.append("; CHANGE_LAYER\nG1 Z0.4\n")
+        for (i in 1..5) g.append("G1 X${i} Y${i} E0.1\n")
+        val p = parse(g.toString())
+        val expected = GcodeView.instances(p)
+        val buf = java.nio.ByteBuffer.allocateDirect(expected.size * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        GcodeView.fill(p, buf)
+        assertEquals(expected.size, buf.position())
+        buf.flip()
+        val got = FloatArray(expected.size)
+        buf.get(got)
+        assertTrue(expected.contentEquals(got))
+        // 座標を手放した写しでも、層・種類・範囲は同じ
+        val slim = p.withoutGeometry()
+        assertEquals(p.layers.size, slim.layers.size)
+        assertEquals(p.maxX, slim.maxX, 0f)
+        assertEquals(0, slim.xy.size)
     }
 
     @Test

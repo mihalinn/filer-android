@@ -1,16 +1,8 @@
 package local.filemanager
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,9 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -139,11 +128,11 @@ object ReadFormat {
     }
 }
 
-private class ReadInfo(val name: String, val read: Long, val total: Long, val bytesPerSec: Double, val others: Int, val waitingMs: Long)
+private class ReadInfo(val path: String, val read: Long, val total: Long, val bytesPerSec: Double, val others: Int, val waitingMs: Long, val elapsedMs: Long)
 
-/** 時間がかかる読み込みのときだけ(0.7 秒以上)、ビューアの中央の下に出す。量・速さ・残り時間を見せる。 */
+/** 時間がかかる読み込みのときだけ(0.7 秒以上)、ビューアの中央に出す。ダウンロードの進み具合の窓と同じ見た目で、量・速さ・残り時間・経過時間を見せる。 */
 @Composable
-internal fun ReadProgressCard(tracker: ReadTracker, modifier: Modifier = Modifier) {
+internal fun ReadProgressCard(tracker: ReadTracker) {
     var info by remember(tracker) { mutableStateOf<ReadInfo?>(null) }
     LaunchedEffect(tracker) {
         val meter = SpeedMeter()
@@ -165,35 +154,30 @@ internal fun ReadProgressCard(tracker: ReadTracker, modifier: Modifier = Modifie
                 meter.reset()
             }
             meter.add(now, s.read)
-            info = ReadInfo(s.path.substringAfterLast('/'), s.read, s.total, meter.bytesPerSec(), list.size - 1, now - maxOf(s.lastMs, s.startMs))
+            info = ReadInfo(s.path, s.read, s.total, meter.bytesPerSec(), list.size - 1, now - maxOf(s.lastMs, s.startMs), now - s.startMs)
         }
     }
     val i = info ?: return
-    Surface(
-        modifier = modifier.offset(y = 96.dp).padding(horizontal = 24.dp).widthIn(max = 420.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = Pv.bar,
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            val title = when {
-                i.read == 0L -> Txt(R.string.read_progress_003)
-                i.waitingMs > 4000 -> Txt(R.string.read_progress_004)
-                else -> if (i.others > 0) Txt.n(R.plurals.read_progress_with_others, i.others) else Txt(R.string.read_progress_plain)
-            }
-            Text(title, color = Pv.barText, fontSize = 14.sp)
-            Text(i.name, color = Pv.barSub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-            if (i.total > 0 && i.read in 1..i.total) {
-                LinearProgressIndicator(progress = { (i.read.toFloat() / i.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Pv.accent)
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp), color = Pv.accent)
-            }
-            Spacer(Modifier.height(6.dp))
-            if (i.read > 0) Text(ReadFormat.amount(i.read, i.total), color = Pv.barText, fontSize = 13.sp)
-            val speedText = if (i.bytesPerSec >= 1024) ReadFormat.speed(i.bytesPerSec) else null
-            val etaText = ReadFormat.eta(i.read, i.total, i.bytesPerSec)
-            val tail = listOfNotNull(speedText, etaText).joinToString(Txt(R.string.sep_dot))
-            if (tail.isNotEmpty()) Text(tail, color = Pv.barSub, fontSize = 12.sp)
+    val close = LocalViewerClose.current
+    ProgressCardFrame {
+        ProgressCardBody(
+            title = if (i.others > 0) Txt.n(R.plurals.read_progress_with_others, i.others) else Txt(R.string.read_progress_plain),
+            fraction = if (i.total > 0 && i.read in 1..i.total) (i.read.toFloat() / i.total).coerceIn(0f, 1f) else null,
+            lines = listOf(Txt(R.string.progress_label_value, Txt(R.string.progress_from), i.path)),
+            notes = listOfNotNull(
+                when {
+                    i.read == 0L -> Txt(R.string.read_progress_003)
+                    i.waitingMs > 4000 -> Txt(R.string.read_progress_004)
+                    else -> null
+                },
+            ),
+            size = sizeText(i.read, i.total),
+            speed = speedText(i.bytesPerSec.toLong()),
+            footerLeft = ReadFormat.eta(i.read, i.total, i.bytesPerSec) ?: "",
+            footerRight = formatElapsed(i.elapsedMs),
+        ) {
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = close) { Text(Txt(R.string.progress_ui_002)) }
         }
     }
 }

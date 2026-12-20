@@ -16,6 +16,8 @@
 | Mbassador 1.3.0 | MIT | smbj が使っています。作者: Benjamin Diedrichsen |
 | Apache Commons Compress 1.27.1 | Apache License 2.0 | 7z・tar などを読むために使っています。Commons Codec 1.17.1・IO 2.16.1・Lang 3.16.0 も含みます。著作権表示(NOTICE)は `app/src/main/assets/licenses/commons-notice.txt` |
 | PDFium(PDF の表示と文字の選択)・PdfiumAndroidKt 1.0.35 | Apache License 2.0 | PDF を絵にして、文字の位置を調べるために使っています。PDFium が使う FreeType・ICU・libjpeg-turbo・libpng・zlib・HarfBuzz などの著作権表示とライセンスは `app/src/main/assets/licenses/pdfium-notice.txt` |
+| MapLibre Native Android 13.8.0(地図の表示) | BSD 2-Clause | PMTiles・MBTiles・GPX などの地図を描くために使っています。同じ作者の android-sdk-geojson・turf・gestures(BSD 2-Clause)と、OkHttp 4.12(Apache 2.0)・Timber 5.0.1(Apache 2.0)・Gson(Apache 2.0)も一緒に入ります。ライセンス全文は `app/src/main/assets/licenses/maplibre-bsd2.txt` |
+| Noto Sans の文字データ(地図の文字用) | SIL Open Font License 1.1 | Protomaps の basemaps-assets から取った、ラテン文字などの表示用データ(`app/src/main/assets/glyphs/`)。ライセンス全文は `ofl-notosans.txt` |
 | AndroidSVG 1.4 | Apache License 2.0 | |
 | Bouncy Castle 1.79 | MIT | |
 | SLF4J 2.0.17(API)・2.0.9(nop) | MIT | |
@@ -43,6 +45,8 @@ The libraries this app uses and their licenses. The same list is shown in the ap
 | Mbassador 1.3.0 | MIT | Used by smbj. Author: Benjamin Diedrichsen |
 | Apache Commons Compress 1.27.1 | Apache License 2.0 | Used to read 7z, tar and similar files. Also includes Commons Codec 1.17.1, IO 2.16.1 and Lang 3.16.0. The copyright notice (NOTICE) is in `app/src/main/assets/licenses/commons-notice.txt` |
 | PDFium (PDF display and text selection) and PdfiumAndroidKt 1.0.35 | Apache License 2.0 | Used to render PDFs and find the position of text. The copyright notices and licenses of FreeType, ICU, libjpeg-turbo, libpng, zlib, HarfBuzz and others used by PDFium are in `app/src/main/assets/licenses/pdfium-notice.txt` |
+| MapLibre Native Android 13.8.0 (map rendering) | BSD 2-Clause | Used to draw PMTiles, MBTiles, GPX and other maps. Its sibling libraries android-sdk-geojson, turf and gestures (BSD 2-Clause), plus OkHttp 4.12 (Apache 2.0), Timber 5.0.1 (Apache 2.0) and Gson (Apache 2.0) come with it. Full text: `app/src/main/assets/licenses/maplibre-bsd2.txt` |
+| Noto Sans glyph data (map labels) | SIL Open Font License 1.1 | Latin and other glyph ranges taken from Protomaps basemaps-assets (`app/src/main/assets/glyphs/`). Full text: `ofl-notosans.txt` |
 | AndroidSVG 1.4 | Apache License 2.0 | |
 | Bouncy Castle 1.79 | MIT | |
 | SLF4J 2.0.17 (API) and 2.0.9 (nop) | MIT | |

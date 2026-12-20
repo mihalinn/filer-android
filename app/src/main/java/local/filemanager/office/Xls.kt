@@ -209,7 +209,7 @@ class XlsBook(private val ole: Ole2) : SheetBook {
             val st = styles.getOrNull(xf)
             val raw = java.math.BigDecimal(v).toString().let { if (it.length > 40) v.toString() else it }
             return when {
-                st != null && XlsxFormat.isDateFormat(st.numFmtId, st.code) -> XlsxFormat.dateText(v.toString(), date1904)
+                st != null && XlsxFormat.isDateFormat(st.numFmtId, st.code) -> XlsxFormat.dateTextFor(v.toString(), st.numFmtId, st.code, date1904)
                 st != null -> XlsxFormat.formatNumber(v.toString(), st.code ?: XlsxFormat.builtinCode(st.numFmtId))
                 else -> XlsxFormat.numberText(raw)
             }

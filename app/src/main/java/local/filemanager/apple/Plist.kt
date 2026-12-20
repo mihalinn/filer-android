@@ -24,7 +24,16 @@ object Plist {
         b[3] == 'i'.code.toByte() && b[4] == 's'.code.toByte() && b[5] == 't'.code.toByte()
 
     fun parse(b: ByteArray): PValue {
-        if (isBinary(b)) return parseBinary(b)
+        if (isBinary(b)) {
+            // 壊れた位置を指す値は、配列の範囲外などの例外になる。意味の分かる失敗にそろえる
+            try {
+                return parseBinary(b)
+            } catch (e: IndexOutOfBoundsException) {
+                throw OpException(Txt(R.string.plist_004))
+            } catch (e: java.time.DateTimeException) {
+                throw OpException(Txt(R.string.plist_004))
+            }
+        }
         return parseXml(b)
     }
 
@@ -108,14 +117,18 @@ object Plist {
     private fun appleDate(seconds: Double): String {
         if (seconds.isNaN() || seconds.isInfinite()) return "?"
         val epoch = 978307200L // 2001-01-01T00:00:00Z
-        return java.time.Instant.ofEpochSecond(epoch + Math.floor(seconds).toLong()).toString()
+        return try {
+            java.time.Instant.ofEpochSecond(epoch + Math.floor(seconds).toLong()).toString()
+        } catch (e: java.time.DateTimeException) {
+            "?" // 年が大きすぎるなど、表せない日付
+        }
     }
 
     // ---------------------------------------------------------------- XML
 
     private fun parseXml(b0: ByteArray): PValue {
         // 先頭の空白・BOM を除き、DOCTYPE(外部の DTD の参照)は読まない
-        var text = TextDecode.decode(b0, false).text.removePrefix("﻿")
+        var text = TextDecode.decode(b0, false).text.removePrefix("\uFEFF")
         text = Regex("(?is)<!DOCTYPE[^>]*>").replace(text, "")
         val root = try {
             XmlTree.parse(text.toByteArray(Charsets.UTF_8))
@@ -148,7 +161,7 @@ object Plist {
             "true" -> PValue.Bool(true)
             "false" -> PValue.Bool(false)
             "date" -> PValue.Date(n.text.toString().trim())
-            "data" -> PValue.Data(runCatching { Base64.getMimeDecoder().decode(n.text.toString().trim()) }.getOrDefault(ByteArray(0)))
+            "data" -> PValue.Data(runLogged("Plist") { Base64.getMimeDecoder().decode(n.text.toString().trim()) }.getOrDefault(ByteArray(0)))
             else -> PValue.Str(n.text.toString())
         }
     }
@@ -223,7 +236,7 @@ object Plist {
     /** 表示用の文字。バイナリ plist・webarchive・署名つきの mobileprovision は XML の文字に直す。そのままの XML は null(呼び出し側がそのまま出す)。 */
     fun displayText(name: String, b: ByteArray): Pair<String, String>? {
         val ext = FileOps.extensionOf(name)
-        if (isBinary(b)) return runCatching { toXml(parseBinary(b)) }.getOrNull()?.let { it to Txt(R.string.plist_016) }
+        if (isBinary(b)) return runLogged("Plist") { toXml(parseBinary(b)) }.getOrNull()?.let { it to Txt(R.string.plist_016) }
         if (ext == "mobileprovision") return embeddedXml(b)?.let { it to Txt(R.string.plist_017) }
         if (b.size > 1 && b[0] == 0x30.toByte() && embeddedXml(b) != null) return embeddedXml(b)?.let { it to Txt(R.string.plist_018) }
         return null

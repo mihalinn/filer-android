@@ -67,7 +67,7 @@ class UpdateManager(
     val repoUrl: String get() = Credits.SOURCE_URL
 
     val currentVersion: String =
-        runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull().orEmpty()
+        runLogged("UpdateManager") { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull().orEmpty()
 
     private var job: Job? = null
 
@@ -89,7 +89,7 @@ class UpdateManager(
         if (repoUrl.isBlank()) return
         status = UpdateStatus.Checking
         job = scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { UpdateNet.fetchLatest(repoUrl) } }
+            val result = withContext(Dispatchers.IO) { runLogged("UpdateManager") { UpdateNet.fetchLatest(repoUrl) } }
             val now = System.currentTimeMillis()
             lastChecked = now
             prefs.edit().putLong(KEY_LAST, now).apply()
@@ -158,7 +158,7 @@ class UpdateManager(
             val me = coroutineContext[Job]
             var lastTick = 0L
             val result = withContext(Dispatchers.IO) {
-                runCatching {
+                runLogged("UpdateManager") {
                     BgTasks.run(task, info.apkSize) {
                         UpdateNet.download(info, dest, { done, total ->
                             task.done = done
@@ -213,7 +213,7 @@ class UpdateManager(
         scope.launch {
             val file = withContext(Dispatchers.IO) {
                 File(app.cacheDir, "updates").listFiles()?.filter { it.isFile && it.name.endsWith(".apk") }
-                    ?.firstOrNull { runCatching { verify(it) }.isSuccess }
+                    ?.firstOrNull { runLogged("UpdateManager") { verify(it) }.isSuccess }
             }
             // 起動直後は、画面がファイルを受け取る準備を終えるのを少し待つ
             kotlinx.coroutines.delay(400)

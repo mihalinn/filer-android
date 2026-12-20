@@ -13,7 +13,7 @@ internal fun backgroundPool(threads: Int, name: String): ExecutorService {
     val count = AtomicInteger()
     return Executors.newFixedThreadPool(threads) { r ->
         Thread({
-            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            runLogged("BackgroundPool") { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
             r.run()
         }, "$name-${count.incrementAndGet()}").apply { isDaemon = true }
     }

@@ -48,7 +48,7 @@ object Txt {
         fun plural(id: Int, count: Int, args: Array<out Any?>): String
     }
 
-    private fun fallback(): Resolver = runCatching {
+    private fun fallback(): Resolver = runLogged("Txt") {
         Class.forName("local.filemanager.TestStrings").getField("INSTANCE").get(null) as Resolver
     }.getOrElse {
         object : Resolver {

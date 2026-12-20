@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 private sealed interface VcardLoad {
     data object Busy : VcardLoad
     data class Ok(val cards: List<Contact>) : VcardLoad
-    data class Fail(val message: String) : VcardLoad
+    data class Fail(override val message: String) : VcardLoad, LoadFailure
 }
 
 private const val VCARD_MAX_BYTES = 16 * 1024 * 1024
@@ -59,8 +59,10 @@ private fun loadVcard(fs: Fs, item: FileItem): VcardLoad = try {
         if (cards.isEmpty()) VcardLoad.Fail(Txt(R.string.contact_ui_002)) else VcardLoad.Ok(cards)
     }
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     VcardLoad.Fail(e.message ?: Txt(R.string.contact_ui_003))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     VcardLoad.Fail(Txt(R.string.contact_ui_004))
 }
 
@@ -68,7 +70,7 @@ private fun loadVcard(fs: Fs, item: FileItem): VcardLoad = try {
 @Composable
 internal fun VcardPane(fs: Fs, item: FileItem, bars: Boolean, onTap: () -> Unit) {
     val load = produceState<VcardLoad>(VcardLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadVcard(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("vCard の解析") { loadVcard(fs, item) } }
     }.value
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
         when (load) {
@@ -121,7 +123,7 @@ private fun ContactCard(card: Contact) {
             }
             Row(
                 Modifier.fillMaxWidth().padding(top = 10.dp)
-                    .then(if (link != null) Modifier.clickable { runCatching { uri.openUri(link) } } else Modifier),
+                    .then(if (link != null) Modifier.clickable { runLogged("ContactUi") { uri.openUri(link) } } else Modifier),
             ) {
                 Text(f.label, color = Pv.label, fontSize = 12.sp, modifier = Modifier.width(92.dp).padding(top = 2.dp))
                 Text(f.value, color = if (link != null) Pv.link else Pv.text, fontSize = 15.sp, modifier = Modifier.weight(1f))

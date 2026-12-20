@@ -102,8 +102,18 @@ import kotlin.math.sqrt
 private sealed interface PdfLoad {
     data object Busy : PdfLoad
     data class Ok(val doc: PdfiumDoc) : PdfLoad
-    data class Fail(val message: String) : PdfLoad
+    data class Fail(override val message: String) : PdfLoad, LoadFailure
+
+    /** パスワードが要る。reason は PW_NEEDED / PW_WRONG(入れたものが違う)/ PW_SAVED_FAILED(保存してあったものが通らなかった)。 */
+    data class Locked(val reason: Int) : PdfLoad
 }
+
+internal const val PW_NEEDED = 0
+internal const val PW_WRONG = 1
+internal const val PW_SAVED_FAILED = 2
+
+/** 開く 1 回の試み。password は入力した文字(null なら、保存してあるものを試す)。id は、同じ文字でもやり直せるように変える。 */
+private class PdfTry(val id: Int, val password: String?, val save: Boolean)
 
 private const val PDF_REMOTE_LIMIT = 300L * 1024 * 1024
 private const val PDF_RENDER_MAX_PX = 2400
@@ -129,7 +139,7 @@ internal fun clearPdfBitmaps() = PdfCache.clear()
 internal fun pdfBitmapBytes(): Long = PdfCache.bytes()
 
 /** 端末内のファイルはそのまま、NAS のファイルは端末の一時領域に取り込んでから開く。 */
-private fun openPdf(ctx: Context, fs: Fs, item: FileItem, task: BgTask): PdfLoad {
+private fun openPdf(ctx: Context, fs: Fs, item: FileItem, task: BgTask, attempt: PdfTry): PdfLoad {
     return try {
         val file: File = if (fs.isLocal) {
             File(item.path)
@@ -147,10 +157,22 @@ private fun openPdf(ctx: Context, fs: Fs, item: FileItem, task: BgTask): PdfLoad
             trimPdfCache(dir, dest)
             dest
         }
-        PdfLoad.Ok(PdfiumDoc(ctx, file))
+        // 入れた文字が無いときは、保存してあるパスワードを試す(取り込みは済んでいるので、やり直しても再ダウンロードしない)
+        val key = PdfPasswordStore.keyOf(fs.id, item)
+        val saved = if (attempt.password == null) runLogged("PdfUi") { PdfPasswordStore.password(ctx, key) }.getOrNull() else null
+        try {
+            val doc = PdfiumDoc(ctx, file, attempt.password ?: saved)
+            if (attempt.password != null && attempt.save) runLogged("PdfUi") { PdfPasswordStore.save(ctx, key, item.name, attempt.password) }
+            PdfLoad.Ok(doc)
+        } catch (e: PdfLocked) {
+            if (saved != null) runCatching { PdfPasswordStore.remove(ctx, key) } // 通らなかったものは捨てる
+            PdfLoad.Locked(if (attempt.password != null) PW_WRONG else if (saved != null) PW_SAVED_FAILED else PW_NEEDED)
+        }
     } catch (e: SecurityException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         PdfLoad.Fail(Txt(R.string.pdf_ui_003))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         PdfLoad.Fail(Txt(R.string.pdf_ui_004, e.message ?: e.javaClass.simpleName))
     }
 }
@@ -173,13 +195,30 @@ internal fun PdfPane(fs: Fs, item: FileItem, bars: Boolean, gotoDialog: Boolean,
     val ctx = LocalContext.current
     val copyScope = rememberCoroutineScope()
     val task = rememberBgTask(item.path, Txt(R.string.pdf_ui_005, item.name), Txt(R.string.pdf_ui_006, item.name), Txt(R.string.pdf_ui_007, item.name))
-    val load = produceState<PdfLoad>(PdfLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { openPdf(ctx, fs, item, task) }
+    var attempt by remember(item.path) { mutableStateOf(PdfTry(0, null, false)) }
+    var declined by remember(item.path) { mutableStateOf(false) }
+    val load = produceState<PdfLoad>(PdfLoad.Busy, item.path, attempt) {
+        value = withContext(Dispatchers.IO) { DebugMode.stage("PDF を開く") { openPdf(ctx, fs, item, task, attempt) } }
     }.value
     when (load) {
-        PdfLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal)
+        PdfLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal, item.path)
         is PdfLoad.Fail -> Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
             Text(load.message, color = Pv.text, modifier = Modifier.align(Alignment.Center).padding(32.dp))
+        }
+        is PdfLoad.Locked -> Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
+            if (declined) {
+                Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(Txt(R.string.pdf_ui_003), color = Pv.text)
+                    TextButton(onClick = { declined = false }) { Text(Txt(R.string.pdf_pw_enter), color = Pv.accent) }
+                }
+            } else {
+                PdfPasswordDialog(
+                    name = item.name,
+                    reason = load.reason,
+                    onOpen = { pw, save -> attempt = PdfTry(attempt.id + 1, pw, save) },
+                    onCancel = { declined = true },
+                )
+            }
         }
         is PdfLoad.Ok -> {
             DisposableEffect(load.doc) { onDispose { load.doc.close() } }
@@ -474,7 +513,7 @@ private fun PdfPage(
             .onLongPressAt { pos ->
                 panned[0] = true  // 離したときに、上下のバーが出入りしないように
                 pageScope.launch {
-                    val lt = lay ?: withContext(Dispatchers.IO) { runCatching { doc.layout(index) }.getOrNull() }?.also { lay = it }
+                    val lt = lay ?: withContext(Dispatchers.IO) { runLogged("PdfUi") { doc.layout(index) }.getOrNull() }?.also { lay = it }
                     val k = boxW / pw
                     val i = lt?.hit(pos.x / k, pos.y / k) ?: -1
                     val cur = sel
@@ -534,7 +573,7 @@ private fun pdfCopy(ctx: Context, scope: kotlinx.coroutines.CoroutineScope, doc:
     android.widget.Toast.makeText(ctx, Txt(R.string.pdf_ui_018), android.widget.Toast.LENGTH_SHORT).show()
     scope.launch {
         // 上限より 1 文字多く取り出して、超えたときは copyToClipboard が「先頭だけコピーした」と知らせる
-        val r = withContext(Dispatchers.IO) { runCatching { doc.extractText(page?.let { it..it }, CopyText.MAX_CHARS + 1) } }
+        val r = withContext(Dispatchers.IO) { runLogged("PdfUi") { doc.extractText(page?.let { it..it }, CopyText.MAX_CHARS + 1) } }
         r.onSuccess { res ->
             if (res.hasText) copyToClipboard(ctx, res.text)
             else android.widget.Toast.makeText(ctx, Txt(R.string.pdf_ui_019), android.widget.Toast.LENGTH_LONG).show()

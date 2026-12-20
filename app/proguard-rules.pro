@@ -28,3 +28,9 @@
 # PDF の表示と文字の位置(PDFium)。ネイティブの部品から呼ばれるので、名前を変えない
 -keep class io.legere.pdfiumandroid.** { *; }
 -dontwarn io.legere.pdfiumandroid.suspend.**
+
+# デバッグモードのログ(失敗したときの呼び出しの流れ)を、読める名前と行番号のまま残す。
+# 名前を残すだけで、使わない部分の削除は今までどおり行う
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-keepnames class local.filemanager.** { *; }

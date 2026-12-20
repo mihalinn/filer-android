@@ -21,11 +21,60 @@ object TextDecode {
         bom(bytes)?.let { (cs, skip) ->
             return Result(String(bytes, skip, bytes.size - skip, cs), cs.name())
         }
+        // JIS(ISO-2022-JP)は ESC で文字集合を切り替える 7 ビットの並び。そのままでは UTF-8 としても読めてしまうので、先に見分ける
+        if (isIso2022Jp(bytes)) {
+            strict(bytes, iso2022Jp, truncated)?.let { return Result(it, iso2022Jp.name()) }
+        }
         for (cs in listOf(utf8, shiftJis, eucJp)) {
             strict(bytes, cs, truncated)?.let { return Result(it, cs.name()) }
         }
-        // どれでも読めなければ、読めない文字を「�」にして UTF-8 として見せる
+        // どれでも読めなくて、UTF-8 として正しく読める日本語などが 1 つも無く、制御文字も無ければ、西ヨーロッパの文字コード(Latin-1 系)の文書とみなす
+        if (looksLikeWesternText(bytes)) {
+            strict(bytes, windows1252, truncated)?.let { return Result(it, windows1252.name()) }
+        }
+        // それでも読めなければ、読めない文字を「�」にして UTF-8 として見せる
         return Result(String(bytes, utf8), "UTF-8")
+    }
+
+    private val iso2022Jp: Charset by lazy { Charset.forName("ISO-2022-JP") }
+    private val windows1252: Charset by lazy { Charset.forName("windows-1252") }
+
+    /** すべて 7 ビットで、JIS の文字集合へ切り替える ESC の並び(ESC $ B・ESC $ @・ESC $ ( D)を含む。 */
+    internal fun isIso2022Jp(b: ByteArray): Boolean {
+        var found = false
+        var i = 0
+        while (i < b.size) {
+            val v = b[i].toInt()
+            if (v < 0) return false
+            if (v == 0x1B && i + 2 < b.size && b[i + 1] == '$'.code.toByte()) {
+                val c = b[i + 2]
+                if (c == 'B'.code.toByte() || c == '@'.code.toByte() || (c == '('.code.toByte() && i + 3 < b.size && b[i + 3] == 'D'.code.toByte())) found = true
+            }
+            i++
+        }
+        return found
+    }
+
+    /** 0x80 以上のバイトが少しあり、UTF-8 の正しい並びではなく、制御文字(改行・タブ以外)も無い。 */
+    internal fun looksLikeWesternText(b: ByteArray): Boolean {
+        var high = 0
+        var i = 0
+        val n = b.size
+        while (i < n) {
+            val v = b[i].toInt() and 0xFF
+            when {
+                v >= 0x80 -> {
+                    high++
+                    val len = when { v in 0xC2..0xDF -> 2; v in 0xE0..0xEF -> 3; v in 0xF0..0xF4 -> 4; else -> 1 }
+                    if (len > 1 && i + len <= n && (1 until len).all { (b[i + it].toInt() and 0xC0) == 0x80 }) return false // 正しい UTF-8 の並びがある
+                }
+                v < 0x20 && v != 0x09 && v != 0x0A && v != 0x0D && v != 0x0C -> return false
+                v == 0x7F -> return false
+            }
+            i++
+        }
+        // 中国語・韓国語・キリル文字などは 0x80 以上のバイトがほとんどを占める。西ヨーロッパの文書は、アクセントのある文字が少しだけ
+        return high > 0 && high * 100 <= n * 30
     }
 
     /** 先頭から最大 max バイトを読む。まだ続きがあれば(切った)true を一緒に返す。 */

@@ -32,7 +32,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SaveAs
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
@@ -85,7 +87,7 @@ internal sealed interface EditLoad {
 
     /** stamp は読み込んだときの (大きさ, 更新日時)。保存の前に、ほかで変わっていないかの確認に使う。 */
     class Ok(val doc: EditableText, val stamp: Pair<Long, Long>?) : EditLoad
-    class Fail(val message: String) : EditLoad
+    class Fail(override val message: String) : EditLoad, LoadFailure
 }
 
 internal sealed interface SaveResult {
@@ -95,7 +97,7 @@ internal sealed interface SaveResult {
     data object Changed : SaveResult
 }
 
-private fun stampOf(fs: Fs, path: String): Pair<Long, Long>? = runCatching { fs.stat(path) }.getOrNull()?.let { it.size to it.modified }
+internal fun stampOf(fs: Fs, path: String): Pair<Long, Long>? = runLogged("EditorUi") { fs.stat(path) }.getOrNull()?.let { it.size to it.modified }
 
 internal fun loadForEdit(fs: Fs, item: FileItem): EditLoad = try {
     val stamp = stampOf(fs, item.path)
@@ -104,6 +106,7 @@ internal fun loadForEdit(fs: Fs, item: FileItem): EditLoad = try {
     if (Plist.isBinary(bytes)) throw OpException(Txt(R.string.editor_ui_002))
     EditLoad.Ok(TextFile.parse(bytes), stamp)
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     EditLoad.Fail(e.message ?: Txt(R.string.editor_ui_003))
 }
 
@@ -114,7 +117,7 @@ internal fun writeBack(fs: Fs, item: FileItem, text: String, enc: TextEnc, eol: 
     if (fs.isLocal) {
         val f = File(item.path)
         val tmp = File(f.parentFile, f.name + ".filer-tmp")
-        val replaced = runCatching {
+        val replaced = runLogged("EditorUi") {
             tmp.outputStream().use { it.write(bytes) }
             if (!tmp.renameTo(f)) throw java.io.IOException("rename")
         }.isSuccess
@@ -128,12 +131,23 @@ internal fun writeBack(fs: Fs, item: FileItem, text: String, enc: TextEnc, eol: 
     return SaveResult.Saved(stampOf(fs, item.path))
 }
 
+/** 別の名前で書き出す(同じフォルダ)。同じ名前があるときは OpException。書き出したファイルと、その更新の目印を返す。 */
+internal fun saveAsText(fs: Fs, item: FileItem, newName: String, text: String, enc: TextEnc, eol: Eol): Pair<FileItem, SaveResult.Saved> {
+    val name = newName.trim()
+    val path = NewFiles.targetPath(fs, item.path.substringBeforeLast('/'), name)
+    val target = FileItem(path, name, false, 0L, System.currentTimeMillis())
+    val saved = writeBack(fs, target, text, enc, eol, null, force = true) as SaveResult.Saved
+    return (fs.stat(path) ?: target) to saved
+}
+
 // ---------------------------------------------------------------- 画面
 
 /** 文字のファイルを編集する画面。画面全体に重ねて表示する。保存したら onSaved、閉じるときは onClose。 */
 @Composable
-internal fun TextEditorScreen(fs: Fs, item: FileItem, fontSp: Int, onFontSp: (Int) -> Unit, onSaved: () -> Unit, onClose: () -> Unit) {
-    val load by produceState<EditLoad>(EditLoad.Busy, item.path) { value = withContext(Dispatchers.IO) { loadForEdit(fs, item) } }
+internal fun TextEditorScreen(
+    fs: Fs, item: FileItem, fontSp: Int, onFontSp: (Int) -> Unit, onSaved: () -> Unit, onSwitched: (FileItem) -> Unit, onClose: () -> Unit,
+) {
+    val load by produceState<EditLoad>(EditLoad.Busy, item.path) { value = withContext(Dispatchers.IO) { DebugMode.stage("編集用の読み込み") { loadForEdit(fs, item) } } }
     BackHandler(enabled = load !is EditLoad.Ok) { onClose() }
     Box(Modifier.fillMaxSize().background(Pv.bg).pointerInput(Unit) { detectTapGestures { } }) {
         when (val l = load) {
@@ -142,7 +156,7 @@ internal fun TextEditorScreen(fs: Fs, item: FileItem, fontSp: Int, onFontSp: (In
                 Text(l.message, color = Pv.text)
                 TextButton(onClick = onClose) { Text(Txt(R.string.editor_ui_004)) }
             }
-            is EditLoad.Ok -> EditorBody(fs, item, l.doc, l.stamp, fontSp, onFontSp, onSaved, onClose)
+            is EditLoad.Ok -> EditorBody(fs, item, l.doc, l.stamp, fontSp, onFontSp, onSaved, onSwitched, onClose)
         }
     }
 }
@@ -162,10 +176,13 @@ private class MarkTransformation(private val range: IntRange?, private val bg: C
 
 @Composable
 private fun EditorBody(
-    fs: Fs, item: FileItem, doc: EditableText, stamp0: Pair<Long, Long>?,
-    fontSp: Int, onFontSp: (Int) -> Unit, onSaved: () -> Unit, onClose: () -> Unit,
+    fs: Fs, item0: FileItem, doc: EditableText, stamp0: Pair<Long, Long>?,
+    fontSp: Int, onFontSp: (Int) -> Unit, onSaved: () -> Unit, onSwitched: (FileItem) -> Unit, onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // いま編集しているファイル。「別名で保存」「名前を変更」で入れ替わる
+    var item by remember { mutableStateOf(item0) }
+    var nameAction by remember { mutableStateOf<NameAction?>(null) }
     var tf by remember { mutableStateOf(TextFieldValue(doc.text)) }
     // 最後に保存した(読み込んだ)内容。これと違えば「変更あり」
     var baseText by remember { mutableStateOf(doc.text) }
@@ -230,7 +247,7 @@ private fun EditorBody(
         val l = eol
         val st = stamp
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { writeBack(fs, item, text, e, l, st, force) } }
+            val r = withContext(Dispatchers.IO) { runLogged("EditorUi") { writeBack(fs, item, text, e, l, st, force) } }
             saving = false
             r.onSuccess { res ->
                 when (res) {
@@ -245,6 +262,42 @@ private fun EditorBody(
                     SaveResult.Changed -> overwriteClose = thenClose
                 }
             }.onFailure { message = Txt(R.string.editor_ui_006) + (it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    /** 別の名前で書き出して、以後はそのファイルを編集する(元のファイルはそのまま)。 */
+    fun saveAs(newName: String) {
+        if (saving) return
+        saving = true
+        val text = tf.text
+        val e = enc
+        val l = eol
+        val from = item
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runLogged("EditorUi") { saveAsText(fs, from, newName, text, e, l) } }
+            saving = false
+            r.onSuccess { (saved, res) ->
+                item = saved
+                baseText = text
+                baseEnc = e
+                baseEol = l
+                stamp = res.stamp
+                onSwitched(saved)
+            }.onFailure { message = Txt(R.string.editor_ui_006) + (it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    /** 名前だけ変える。書き換え中の中身はそのまま(保存は新しい名前に書く)。 */
+    fun rename(newName: String) {
+        if (saving) return
+        val from = item
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runLogged("EditorUi") { NewFiles.renamed(fs, from, newName).let { it to stampOf(fs, it.path) } } }
+            r.onSuccess { (renamed, st) ->
+                item = renamed
+                stamp = st
+                onSwitched(renamed)
+            }.onFailure { message = it.message ?: Txt(R.string.edit_name_rename_failed) }
         }
     }
 
@@ -305,6 +358,13 @@ private fun EditorBody(
                                 VMenuItem.Segment(Txt(R.string.editor_ui_017), Eol.entries.map { it.name }, eol.ordinal) { eol = Eol.entries[it] },
                             ),
                         ),
+                        VMenuSection(
+                            Txt(R.string.edit_name_section),
+                            listOf(
+                                VMenuItem.Action(Icons.Default.SaveAs, Txt(R.string.edit_name_save_as)) { nameAction = NameAction.SAVE_AS },
+                                VMenuItem.Action(Icons.Default.DriveFileRenameOutline, Txt(R.string.edit_name_rename)) { nameAction = NameAction.RENAME },
+                            ),
+                        ),
                         VMenuSection(Txt(R.string.editor_ui_018), listOf(VMenuItem.TextSize(fontSp, VIEWER_FONT_MIN, VIEWER_FONT_MAX, onFontSp))),
                     ),
                 )
@@ -337,7 +397,7 @@ private fun EditorBody(
         // 検索・置換
         if (finding) {
             val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            LaunchedEffect(Unit) { runLogged("EditorUi") { focus.requestFocus() } }
             val total = remember(tf.text, findText) { TextFind.count(tf.text, findText) }
             Column(Modifier.fillMaxWidth().background(Pv.searchBg).padding(horizontal = 8.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -399,6 +459,9 @@ private fun EditorBody(
         )
     }
 
+    nameAction?.let { a ->
+        NameActionDialog(a, item.name, dismiss = { nameAction = null }) { if (a == NameAction.SAVE_AS) saveAs(it) else rename(it) }
+    }
     if (askExit) {
         AlertDialog(
             onDismissRequest = { askExit = false },

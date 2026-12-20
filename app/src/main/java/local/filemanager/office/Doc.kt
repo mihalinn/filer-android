@@ -16,7 +16,16 @@ object Doc {
 
     fun parse(ole: Ole2): DocxDoc = open(ole).doc
 
-    fun open(ole: Ole2): Opened {
+    fun open(ole: Ole2): Opened = try {
+        openChecked(ole)
+    } catch (e: IndexOutOfBoundsException) {
+        // 壊れた位置を指す表は、配列の範囲外の例外になる。意味の分かる失敗にそろえる
+        throw OpException(Txt(R.string.doc_002))
+    } catch (e: NegativeArraySizeException) {
+        throw OpException(Txt(R.string.doc_002))
+    }
+
+    private fun openChecked(ole: Ole2): Opened {
         val word = ole.stream("WordDocument") ?: throw OpException(Txt(R.string.doc_001))
         if (word.size < 512 || u16(word, 0) != 0xA5EC) throw OpException(Txt(R.string.doc_002))
         val flags = u16(word, 10)

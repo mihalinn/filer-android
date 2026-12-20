@@ -75,7 +75,8 @@ class XlsTest {
         // 日付(セルの形式から)と真偽値
         val last = s.rows[13]
         assertEquals("TRUE", last[1])
-        assertEquals("2026/10/25", last[2])
+        // 書式「mm/dd/yy hh:mm AM/PM」のとおりに出す(以前は決まった形の日付にしていた)
+        assertEquals("10/25/26 12:00 AM", last[2])
         assertEquals(XlsxSheet.KIND_BOOL_ERROR, s.kindAt(13, 1))
     }
 

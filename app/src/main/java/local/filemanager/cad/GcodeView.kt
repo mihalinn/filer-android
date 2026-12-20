@@ -81,6 +81,34 @@ object GcodeView {
         return out
     }
 
+    /**
+     * instances と同じ並びを、直接バッファに書く(FloatArray を作らないので、線が数百万本あってもメモリを倍使わない)。
+     * out には、線の数 × FLOATS_PER_LINE 個の float を入れられる空きが要る。
+     */
+    fun fill(path: Toolpath, out: java.nio.FloatBuffer) {
+        val tmp = FloatArray(FILL_BATCH * FLOATS_PER_LINE)
+        var below = 0f
+        for ((li, l) in path.layers.withIndex()) {
+            val thick = (l.z - below).let { if (it > 0.001f && it < 2f) it else 0.2f }
+            below = l.z
+            var i = l.start
+            while (i < l.end) {
+                val n = minOf(FILL_BATCH, l.end - i)
+                for (k in 0 until n) {
+                    val s = i + k
+                    val o = k * FLOATS_PER_LINE
+                    tmp[o] = path.xy[s * 4]; tmp[o + 1] = path.xy[s * 4 + 1]; tmp[o + 2] = path.xy[s * 4 + 2]; tmp[o + 3] = path.xy[s * 4 + 3]
+                    tmp[o + 4] = l.z; tmp[o + 5] = thick; tmp[o + 6] = path.types[s].toFloat(); tmp[o + 7] = li.toFloat()
+                    tmp[o + 8] = (path.widths[s].toInt() and 0xFF) / 100f
+                }
+                out.put(tmp, 0, n * FLOATS_PER_LINE)
+                i += n
+            }
+        }
+    }
+
+    private const val FILL_BATCH = 4096
+
     /** 箱 1 個分の頂点(位置 3 + 面の向き 3)。位置は(線に沿う 0..1、横 -0.5..0.5、高さ -1..0)。底は描かない。 */
     val box: FloatArray = run {
         val out = ArrayList<Float>()

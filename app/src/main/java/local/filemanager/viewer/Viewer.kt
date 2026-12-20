@@ -87,10 +87,15 @@ internal fun ViewerScreen(
     BackHandler { close() }
     if (playable) {
         // MIDI は ExoPlayer で鳴らせないので、端末の MediaPlayer で鳴らす専用の画面
-        if (isMidiName(req.files[req.index].name)) MidiScreen(vm, req, close) else PlayerScreen(vm, req, close)
+        if (isMidiName(req.files[req.index].name)) MidiScreen(vm, req, close) else PlayerScreen(vm, req, close, keepPlaying = onClose)
         return
     }
     val isImage = req.files[req.index].kind == FileKind.IMAGE
+    androidx.compose.runtime.DisposableEffect(req.files[req.index].path) {
+        val f = req.files[req.index]
+        val id = DebugMode.begin("ビューア", "${f.name} size=${f.size} kind=${PreviewKind.of(f.name)} fs=${req.fs.id} index=${req.index}/${req.files.size} edit=${req.edit}")
+        onDispose { DebugMode.end(id, "閉じた") }
+    }
     val kb = rememberKeyboardAvoid()
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     // 「全文をコピー」の中身。画面(文字・表・Word・スライド)が、読み込んだあとに入れる
@@ -113,9 +118,13 @@ internal fun ViewerScreen(
     var htmlNet by remember { mutableStateOf(false) }
     var mhtWide by remember { mutableStateOf(true) }
     // 文字のファイルの編集。保存したら reloadTick を進めて、表示を読み直す
-    var editing by remember { mutableStateOf(false) }
+    // 新しく作ったファイル(req.edit)は、開いてすぐ編集に入る。CSV・TSV は表で
+    val startGrid = req.edit && PreviewKind.of(req.files[req.index].name) == PreviewKind.CSV
+    var editing by remember { mutableStateOf(req.edit && !startGrid) }
     // CSV・TSV を、表(セルを選んで書き換える)で編集する画面
-    var editingGrid by remember { mutableStateOf(false) }
+    var editingGrid by remember { mutableStateOf(startGrid) }
+    // 編集画面で「別名で保存」「名前を変更」をしたあとのファイル。編集を閉じたら、これで開き直す
+    var switched by remember { mutableStateOf<FileItem?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
     val pager = rememberPagerState(initialPage = req.index) { req.files.size }
     val current = req.files[if (isImage) pager.currentPage.coerceIn(0, req.files.lastIndex) else 0]
@@ -128,7 +137,7 @@ internal fun ViewerScreen(
     val extKey = FileOps.extensionOf(current.name) == "key"
     val keyIsZip by produceState(true, current.path, extKey) {
         value = if (!extKey) true else withContext(Dispatchers.IO) {
-            runCatching { req.fs.open(current.path).use { s -> val b = ByteArray(2); s.read(b) == 2 && b[0] == 'P'.code.toByte() && b[1] == 'K'.code.toByte() } }.getOrDefault(true)
+            runLogged("Viewer") { req.fs.open(current.path).use { s -> val b = ByteArray(2); s.read(b) == 2 && b[0] == 'P'.code.toByte() && b[1] == 'K'.code.toByte() } }.getOrDefault(true)
         }
     }
     val kindByName = if (showImage) null
@@ -146,6 +155,8 @@ internal fun ViewerScreen(
     // 編集できるのは文字のファイル。書庫の中から開いたもの(一時ファイル)は、書き戻す先が無いので除く
     val editable = !nested && when (kind) {
         PreviewKind.TEXT, PreviewKind.CODE, PreviewKind.JSON, PreviewKind.XML, PreviewKind.MARKDOWN, PreviewKind.CSV, PreviewKind.HTML, PreviewKind.VCARD, PreviewKind.GCODE, PreviewKind.UNKNOWN -> true
+        // 地図は、元の文字(XML・JSON)を見ているときだけ編集できる
+        PreviewKind.MAP -> raw && GeoRead.isTextFormat(current.name)
         else -> false
     }
     // 画像は黒背景のまま。Office は白い紙の見た目なので、配色の切り替えは出さない
@@ -188,6 +199,8 @@ internal fun ViewerScreen(
             key(reloadTick) { GcodePane(req.fs, current, emptyList(), bars, onTap = { bars = !bars }) }
         } else if (kind == PreviewKind.PMX) {
             PmxPane(req.fs, current, bars, onTap = { bars = !bars })
+        } else if (kind == PreviewKind.MAP && !(raw && GeoRead.isTextFormat(current.name))) {
+            key(reloadTick) { MapPane(vm, req.fs, current, bars, onTap = { bars = !bars }) }
         } else if (kind == PreviewKind.CAD && !(raw && cadIsText)) {
             CadPane(req.fs, current, bars, layersDialog, { layersDialog = false }, onTap = { bars = !bars })
         } else if (kind == PreviewKind.ZIP || kind == PreviewKind.ARCHIVE || ((kind == PreviewKind.BUNDLE || kind == PreviewKind.COMIC || kind == PreviewKind.EPUB || kind == PreviewKind.IWORK || kind == PreviewKind.IPA) && bundleList)) {
@@ -236,7 +249,7 @@ internal fun ViewerScreen(
         } else {
             key(reloadTick) {
                 DocPane(
-                    req.fs, current, if (kind == PreviewKind.HTML) PreviewKind.CODE else if (kind == PreviewKind.MHTML) PreviewKind.TEXT else if (kind == PreviewKind.WEBARCHIVE) PreviewKind.XML else if (kind == PreviewKind.CAD || kind == PreviewKind.GCODE) PreviewKind.TEXT else kind ?: PreviewKind.TEXT, fontSp, bars, raw, headerOn,
+                    req.fs, current, if (kind == PreviewKind.HTML) PreviewKind.CODE else if (kind == PreviewKind.MHTML) PreviewKind.TEXT else if (kind == PreviewKind.WEBARCHIVE) PreviewKind.XML else if (kind == PreviewKind.CAD || kind == PreviewKind.GCODE) PreviewKind.TEXT else if (kind == PreviewKind.MAP) (if (FileOps.extensionOf(current.name) == "geojson") PreviewKind.JSON else PreviewKind.XML) else kind ?: PreviewKind.TEXT, fontSp, bars, raw, headerOn,
                     onTap = { bars = !bars }, query = activeQuery, hit = hit, onHits = { hitCount = it }, copy = copyHolder,
                 )
             }
@@ -271,6 +284,10 @@ internal fun ViewerScreen(
                             null, PreviewKind.PDF, PreviewKind.DRAWIO, PreviewKind.STL, PreviewKind.MODEL, PreviewKind.PMX, PreviewKind.APK, PreviewKind.FONT, PreviewKind.PKPASS,
                             PreviewKind.ZIP, PreviewKind.ARCHIVE, PreviewKind.BUNDLE,
                             -> {}
+                            PreviewKind.MAP -> if (GeoRead.isTextFormat(current.name)) {
+                                mode(Txt(R.string.viewer_map_mode), Txt(R.string.viewer_map_view), Txt(R.string.viewer_map_source), raw) { raw = it }
+                                if (raw) sizeRow = true
+                            }
                             PreviewKind.CAD -> {
                                 if (cadIsText) mode(Txt(R.string.viewer_007), Txt(R.string.viewer_008), Txt(R.string.viewer_009), raw) { raw = it }
                                 if (raw && cadIsText) sizeRow = true
@@ -373,22 +390,24 @@ internal fun ViewerScreen(
             )
         }
         // NAS のファイルの読み込みに時間がかかるとき、量・速さ・残り時間を出す(中央のぐるぐるの下)
-        (req.fs as? TrackedFs)?.let { ReadProgressCard(it.tracker, Modifier.align(Alignment.Center)) }
+        (req.fs as? TrackedFs)?.let { ReadProgressCard(it.tracker) }
         infoFor?.let { f -> PhotoInfoDialog(req.fs, f) { infoFor = null } }
         // ZIP の中から開いたもの。上のバーよりも前に出す
         inner?.let { r -> ViewerScreen(vm, r, onClose = { inner = null }, nested = true) }
         if (editingGrid) {
             CsvEditorScreen(
                 req.fs, current, headerOn, fontSp,
-                onSaved = { reloadTick++; vm.reload() },
-                onClose = { editingGrid = false },
+                onSaved = { if (switched == null) reloadTick++; vm.reload() },
+                onSwitched = { switched = it; vm.reload() },
+                onClose = { editingGrid = false; switched?.let { vm.reopenViewer(it) } },
             )
         }
         if (editing) {
             TextEditorScreen(
                 req.fs, current, fontSp, { fontSp = it },
-                onSaved = { reloadTick++; vm.reload() },
-                onClose = { editing = false },
+                onSaved = { if (switched == null) reloadTick++; vm.reload() },
+                onSwitched = { switched = it; vm.reload() },
+                onClose = { editing = false; switched?.let { vm.reopenViewer(it) } },
             )
         }
     }
@@ -402,7 +421,7 @@ private fun SearchBar(
     onPrev: () -> Unit, onNext: () -> Unit, onClose: () -> Unit, bottomPad: androidx.compose.ui.unit.Dp, modifier: Modifier,
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { runLogged("Viewer") { focus.requestFocus() } }
     Row(
         // 余白(キーボードか下のバーの分)は背景の外に出す。背景の内側に入れると、灰色の板が伸びて文字が透ける
         modifier.fillMaxWidth().padding(bottom = bottomPad).background(Pv.searchBg).padding(horizontal = 8.dp, vertical = 6.dp),

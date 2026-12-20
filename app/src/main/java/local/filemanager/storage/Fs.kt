@@ -16,7 +16,14 @@ data class FileItem(
     /** 中身の数。分からなければ -1(表示する行が後から数える)。 */
     val childCount: Int = -1,
 ) {
-    val kind: FileKind get() = if (isDir) FileKind.FOLDER else FileOps.kindOf(name)
+    /**
+     * 種類は名前で決める。ただし拡張子「.ts」は、録画(MPEG-TS)の名前でもあり、TypeScript のソースの名前でもある。
+     * 録画は大きいので、小さい(64KB 未満)ものは種類不明にして、中身を見て文字として開く。
+     */
+    val kind: FileKind
+        get() = if (isDir) FileKind.FOLDER else FileOps.kindOf(name).let {
+            if (it == FileKind.VIDEO && size in 0 until FileOps.TS_SOURCE_MAX && FileOps.extensionOf(name) == "ts") FileKind.OTHER else it
+        }
 }
 
 /** ファイルの好きな位置から読めるもの(動画のサムネイルなど、先頭から順にではなく一部だけ読みたいとき用)。 */
@@ -70,23 +77,34 @@ object LocalFs : Fs {
     override val id = "local"
     override val isLocal = true
 
-    override fun list(path: String): List<FileItem>? = File(path).listFiles()?.map { FileOps.toItem(it) }
+    override fun list(path: String): List<FileItem>? =
+        DebugMode.timed("端末", { "一覧 $path" }, { "${it?.size ?: "読めない"} 件" }) { File(path).listFiles()?.map { FileOps.toItem(it) } }
 
-    override fun stat(path: String): FileItem? = File(path).takeIf { it.exists() }?.let { FileOps.toItem(it) }
+    // 何度も呼ばれるので、速く済んだときは記録しない(遅いとき・見つからないときだけ残す)
+    override fun stat(path: String): FileItem? {
+        if (!DebugMode.enabled) return File(path).takeIf { it.exists() }?.let { FileOps.toItem(it) }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val r = File(path).takeIf { it.exists() }?.let { FileOps.toItem(it) }
+        val ms = android.os.SystemClock.elapsedRealtime() - t0
+        if (ms >= 50) DebugMode.log("端末", "stat $path → ${if (r == null) "なし" else "あり"} (${ms}ms 遅い)")
+        return r
+    }
 
-    override fun mkdir(path: String) {
+    override fun mkdir(path: String) = DebugMode.timed("端末", { "フォルダ作成 $path" }) {
         if (!File(path).mkdirs() && !File(path).isDirectory) throw OpException(Txt(R.string.fs_001))
     }
 
-    override fun delete(path: String) = FileOps.delete(File(path))
+    override fun delete(path: String) = DebugMode.timed("端末", { "削除 $path" }) { FileOps.delete(File(path)) }
 
-    override fun rename(path: String, newName: String): String = FileOps.rename(File(path), newName).path
+    override fun rename(path: String, newName: String): String =
+        DebugMode.timed("端末", { "名前変更 $path → $newName" }, { it }) { FileOps.rename(File(path), newName).path }
 
-    override fun open(path: String): InputStream = File(path).inputStream()
+    override fun open(path: String): InputStream = DebugMode.timed("端末", { "読み取りで開く $path" }) { File(path).inputStream() }
 
-    override fun create(path: String): OutputStream = File(path).outputStream()
+    override fun create(path: String): OutputStream = DebugMode.timed("端末", { "書き込みで開く $path" }) { File(path).outputStream() }
 
-    override fun moveInside(src: String, dst: String): Boolean = File(src).renameTo(File(dst))
+    override fun moveInside(src: String, dst: String): Boolean =
+        DebugMode.timed("端末", { "移動(rename) $src → $dst" }, { if (it) "できた" else "できない" }) { File(src).renameTo(File(dst)) }
 
     override fun space(path: String): Pair<Long, Long>? =
         File(path).let { f -> f.totalSpace.takeIf { it > 0 }?.let { it to f.freeSpace } }

@@ -109,12 +109,12 @@ object Iwork {
         val versions = ArrayList<String>()
         lower["metadata/buildversionhistory.plist"]?.let { n ->
             read(n)?.let { b ->
-                runCatching { Plist.parse(b) }.getOrNull()?.let { v -> if (v is PValue.Arr) v.items.forEach { (it as? PValue.Str)?.let { s -> versions.add(s.value) } } }
+                runLogged("Iwork") { Plist.parse(b) }.getOrNull()?.let { v -> if (v is PValue.Arr) v.items.forEach { (it as? PValue.Str)?.let { s -> versions.add(s.value) } } }
             }
         }
         lower["metadata/properties.plist"]?.let { n ->
             read(n)?.let { b ->
-                runCatching { Plist.parse(b) }.getOrNull()?.let { p ->
+                runLogged("Iwork") { Plist.parse(b) }.getOrNull()?.let { p ->
                     p.str("fileFormatVersion")?.let { versions.add(Txt(R.string.iwork_011, it)) }
                 }
             }
@@ -340,7 +340,7 @@ object Ipa {
         val schemes = p.items("CFBundleURLTypes").flatMap { t -> t.items("CFBundleURLSchemes").mapNotNull { (it as? PValue.Str)?.value } }
         val modes = p.items("UIBackgroundModes").mapNotNull { (it as? PValue.Str)?.value }
         val provision = names.firstOrNull { it == "$appDir/embedded.mobileprovision" }?.let { n ->
-            read(n)?.let { b -> Plist.embeddedXml(b)?.let { x -> runCatching { Plist.parse(x.toByteArray()) }.getOrNull() } }
+            read(n)?.let { b -> Plist.embeddedXml(b)?.let { x -> runLogged("Iwork") { Plist.parse(x.toByteArray()) }.getOrNull() } }
         }?.let { pr ->
             listOfNotNull(pr.str("Name"), pr.str("TeamName")?.let { Txt(R.string.iwork_036, it) }, (pr.dict("ExpirationDate") as? PValue.Date)?.let { Txt(R.string.iwork_037, it.iso.substringBefore('T')) }).joinToString(" / ")
         }

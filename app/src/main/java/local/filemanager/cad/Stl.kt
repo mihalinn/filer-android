@@ -129,7 +129,7 @@ object Stl {
                 while (i < n && text[i].isWhitespace()) i++
                 val s = i
                 while (i < n && !text[i].isWhitespace()) i++
-                vals.add(text.substring(s, i).toFloatOrNull() ?: Float.NaN)
+                vals.add(parseFloatOrNull(text.substring(s, i)) ?: Float.NaN)
             }
         }
         val tris = vals.size / 9

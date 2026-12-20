@@ -52,7 +52,7 @@ import kotlin.math.sin
 private sealed interface DrawioLoad {
     data object Busy : DrawioLoad
     data class Ok(val pages: List<Drawio.Page>) : DrawioLoad
-    data class Fail(val message: String) : DrawioLoad
+    data class Fail(override val message: String) : DrawioLoad, LoadFailure
 }
 
 private const val DRAWIO_MAX_BYTES = 16 * 1024 * 1024
@@ -67,8 +67,10 @@ private fun loadDrawio(fs: Fs, item: FileItem): DrawioLoad = try {
         if (pages == null) DrawioLoad.Fail(Txt(R.string.diagram_ui_002)) else DrawioLoad.Ok(pages)
     }
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     DrawioLoad.Fail(e.message ?: Txt(R.string.diagram_ui_003))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     DrawioLoad.Fail(Txt(R.string.diagram_ui_004))
 }
 
@@ -76,7 +78,7 @@ private fun loadDrawio(fs: Fs, item: FileItem): DrawioLoad = try {
 @Composable
 internal fun DrawioPane(fs: Fs, item: FileItem, bars: Boolean, onTap: () -> Unit, dark: Boolean = false) {
     val load = produceState<DrawioLoad>(DrawioLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadDrawio(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("図の解析") { loadDrawio(fs, item) } }
     }.value
     when (load) {
         DrawioLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }

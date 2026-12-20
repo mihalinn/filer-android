@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun AppDrawer(vm: FmViewModel, close: () -> Unit, onPending: (Pending) -> Unit) {
+internal fun AppDrawer(vm: FmViewModel, close: () -> Unit, onPending: (Pending) -> Unit, open: Boolean = true) {
     val pal = LocalPal.current
     var tab by remember { mutableIntStateOf(0) }
     ModalDrawerSheet(
@@ -69,6 +69,8 @@ internal fun AppDrawer(vm: FmViewModel, close: () -> Unit, onPending: (Pending) 
             Spacer(Modifier.width(10.dp))
             Text(Txt(R.string.app_name), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = pal.text)
         }
+        // 動画・音声を再生中(ミニ画面)なら、ここに小さなプレイヤーを出す
+        DrawerPlayer(vm, open, close)
         // 場所 / ブックマーク / 履歴 の切り替え(文字のつまみ)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(8.dp)).background(pal.tileBg).padding(3.dp),
@@ -222,7 +224,7 @@ private fun LocationsTab(vm: FmViewModel, close: () -> Unit) {
 /** 場所の種類ごとのアイコン(分類は色つきの記号、フォルダや NAS は琥珀色のフォルダ)。 */
 @Composable
 internal fun PlaceIcon(p: Place) {
-    val cat = if (p.fsId == "cat") runCatching { Category.valueOf(p.path) }.getOrNull() else null
+    val cat = if (p.fsId == "cat") runLogged("Drawer") { Category.valueOf(p.path) }.getOrNull() else null
     if (cat != null) {
         val (icon, tint) = categoryStyle(cat)
         Badge(icon, tint)

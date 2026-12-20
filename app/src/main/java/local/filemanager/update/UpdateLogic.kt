@@ -56,7 +56,7 @@ object UpdateLogic {
      * 下書き・先行公開・APK が無いもの・このリポジトリ以外を指す URL は無視する(null)。
      */
     fun parseLatest(json: String, repoUrl: String): ReleaseInfo? {
-        val root = Json.obj(runCatching { Json.parse(json) }.getOrNull()) ?: return null
+        val root = Json.obj(runLogged("UpdateLogic") { Json.parse(json) }.getOrNull()) ?: return null
         if (root["draft"] == true || root["prerelease"] == true) return null
         val tag = Json.str(root["tag_name"]) ?: return null
         val version = versionParts(tag)?.joinToString(".") ?: return null

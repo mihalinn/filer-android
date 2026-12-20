@@ -16,6 +16,9 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
+/** パスワードが要る PDF。wrong は、渡したパスワードが違ったとき。(パスワードの文字は、この例外にも記録にも入れない) */
+internal class PdfLocked(val wrong: Boolean) : SecurityException("password")
+
 /** render の結果。bmp が覆うページの範囲(0〜1 の割合)も返す(整数のピクセルに丸めるので、頼んだ範囲より少し広い)。 */
 internal class PdfRegion(val bmp: Bitmap, val x0: Float, val y0: Float, val x1: Float, val y1: Float)
 
@@ -26,16 +29,17 @@ internal class PdfTextResult(val text: String, val truncated: Boolean) {
 /**
  * 開いた PDF 1 つ分(PDFium)。ページを絵にする・文字と位置を取る・文字を取り出す、をまとめる。
  * PDFium は同時に 1 つの呼び出ししか受けられないので、すべて lock の中で順番に行う。
- * パスワード付きの PDF は SecurityException。
+ * パスワードが要る PDF は PdfLocked(パスワードを渡したのに通らなかったときは wrong = true)。
  */
-internal class PdfiumDoc(ctx: Context, val file: File) : Closeable {
+internal class PdfiumDoc(ctx: Context, val file: File, password: String? = null) : Closeable {
     private val lock = Any()
     private val pfd: ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val pdf: PdfDocument = try {
-        PdfiumCore(ctx.applicationContext).newDocument(pfd)
+        val core = PdfiumCore(ctx.applicationContext)
+        if (password.isNullOrEmpty()) core.newDocument(pfd) else core.newDocument(pfd, password)
     } catch (e: PdfPasswordException) {
         runCatching { pfd.close() }
-        throw SecurityException("password")
+        throw PdfLocked(wrong = !password.isNullOrEmpty())
     } catch (e: Exception) {
         runCatching { pfd.close() }
         throw e

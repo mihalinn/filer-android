@@ -59,7 +59,14 @@ object Analyzer {
         fun walk(path: String, name: String, depth: Int): DiskNode {
             check()
             progress?.current = path
-            val list = if (depth > MAX_DEPTH) null else fs.list(path)
+            // 権限が無いなどで一部のフォルダが読めなくても、そこを 0 として数え、全体の分析は続ける(調べ始めの場所だけは、そのまま失敗にする)
+            val list = if (depth > MAX_DEPTH) null else try {
+                fs.list(path)
+            } catch (e: OpException) {
+                if (depth == 0) throw e
+                DebugMode.warn("分析", "読めないフォルダを飛ばした $path", e)
+                null
+            }
             var size = 0L
             var files = 0
             val nodes = ArrayList<DiskNode>()

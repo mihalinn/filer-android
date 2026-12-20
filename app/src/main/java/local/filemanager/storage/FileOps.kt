@@ -30,7 +30,7 @@ class OpException(message: String) : Exception(message)
 object FileOps {
     private val image = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg")
     private val video = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "ts", "m2ts", "mts", "flv", "wmv")
-    private val audio = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "alac", "mid", "midi", "kar", "rmi", "caf")
+    private val audio = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "alac", "mid", "midi", "kar", "rmi", "rcp", "caf")
     private val document = setOf(
         "pdf", "epub", "mht", "mhtml", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "json", "xml", "html", "htm", "log", "drawio", "vcf",
     )
@@ -47,11 +47,14 @@ object FileOps {
         "obj" to "model/obj", "ply" to "model/ply", "off" to "model/off", "3mf" to "model/3mf",
         "dxf" to "image/vnd.dxf", "dwg" to "image/vnd.dwg", "jww" to "application/x-jww", "jwc" to "application/x-jwc",
         "mp3" to "audio/mpeg", "flac" to "audio/flac", "wav" to "audio/x-wav", "m4a" to "audio/mp4",
-        "aac" to "audio/aac", "ogg" to "audio/ogg", "opus" to "audio/ogg", "mid" to "audio/midi", "midi" to "audio/midi", "kar" to "audio/midi", "rmi" to "audio/midi", "caf" to "audio/x-caf",
+        "aac" to "audio/aac", "ogg" to "audio/ogg", "opus" to "audio/ogg", "mid" to "audio/midi", "midi" to "audio/midi", "kar" to "audio/midi", "rmi" to "audio/midi", "rcp" to "audio/midi", "caf" to "audio/x-caf",
         "pdf" to "application/pdf", "txt" to "text/plain", "log" to "text/plain", "md" to "text/plain",
         "csv" to "text/csv", "json" to "application/json", "xml" to "text/xml", "html" to "text/html", "htm" to "text/html",
         "zip" to "application/zip", "apk" to "application/vnd.android.package-archive",
     )
+
+    /** 「.ts」がこれより小さければ、録画ではなく TypeScript のソースとみなす。 */
+    const val TS_SOURCE_MAX = 64L * 1024
 
     fun extensionOf(name: String): String {
         val dot = name.lastIndexOf('.')
@@ -282,7 +285,9 @@ object FileOps {
     fun rename(f: File, newName: String): File {
         validateName(newName)?.let { throw OpException(it) }
         val target = File(f.parentFile, newName)
-        if (target.exists()) throw OpException(Txt(R.string.file_ops_017))
+        // 大文字・小文字だけを変える名前変更(SD カードなど、区別しない保存先では同じファイルが見える)は、同じファイルなら許す
+        val sameFile = target.exists() && newName != f.name && runCatching { Files.isSameFile(f.toPath(), target.toPath()) }.getOrDefault(false)
+        if (target.exists() && !sameFile) throw OpException(Txt(R.string.file_ops_017))
         if (!f.renameTo(target)) throw OpException(Txt(R.string.file_ops_018))
         return target
     }
@@ -375,24 +380,6 @@ object FileOps {
             throw e
         }
         return root
-    }
-
-    fun search(root: File, query: String, showHidden: Boolean, limit: Int, check: () -> Unit = {}): List<FileItem> {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) return emptyList()
-        val out = ArrayList<FileItem>()
-        fun walk(d: File) {
-            check()
-            val children = d.listFiles() ?: return
-            for (c in children) {
-                if (out.size >= limit) return
-                if (!showHidden && c.name.startsWith(".")) continue
-                if (c.name.lowercase().contains(q)) out.add(toItem(c))
-                if (c.isDirectory && !isLink(c)) walk(c)
-            }
-        }
-        walk(root)
-        return out
     }
 
     fun stats(roots: List<File>, check: () -> Unit = {}): Stats {

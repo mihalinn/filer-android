@@ -85,6 +85,7 @@ internal fun findFolderCover(fs: Fs, item: FileItem): ImageBitmap? = try {
 }
 
 /** 曲のタグと、音の形式(ファイルの中身から読んだもの)。 */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class) // Format のビットレートが media3 の「不安定な API」扱いのため
 @Composable
 internal fun SongInfoDialog(item: FileItem, tags: MediaMetadata, tracks: Tracks, durationMs: Long, onDismiss: () -> Unit) {
     val rows = ArrayList<Pair<String, String>>()

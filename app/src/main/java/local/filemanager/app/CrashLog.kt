@@ -19,20 +19,52 @@ import java.util.Locale
 object CrashLog {
     private const val FILE = "last_crash.txt"
     private const val PREFS = "crashlog"
+    private const val SURVIVED = "survived_errors.txt"
 
     /** 1 件分の記録。serious は、お知らせを出す種類(クラッシュ・応答なしなど。メモリ不足で OS に終了されただけのものは含めない)。 */
     class Entry(val time: Long, val kind: String, val body: String, val serious: Boolean)
 
+    @Volatile
+    private var installed = false
+
     fun install(context: Context) {
+        // 画面の作り直し(回転など)のたびに呼ばれる。そのたびに包み直すと、落ちたときに同じ処理が何度も走る
+        if (installed) return
+        installed = true
         val app = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            // Compose の文字選択の既知の不具合は、そのジェスチャーが止まるだけなので、アプリは落とさず続ける(記録は残す)
+            if (survivable(thread.name, error)) {
+                DebugMode.error("例外を無視", "落とさずに続けた(スレッド ${thread.name})", error)
+                runCatching {
+                    val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.JAPAN).format(Date())
+                    File(app.filesDir, SURVIVED).appendText("$stamp  スレッド: ${thread.name}\n" + Log.getStackTraceString(error).lineSequence().take(8).joinToString("\n") + "\n\n")
+                }
+                return@setDefaultUncaughtExceptionHandler
+            }
+            DebugMode.crash(thread.name, error)
             runCatching {
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.JAPAN).format(Date())
                 File(app.filesDir, FILE).writeText("$stamp  スレッド: ${thread.name}\n" + Log.getStackTraceString(error))
             }
             previous?.uncaughtException(thread, error)
         }
+    }
+
+    /**
+     * 落とさず続けてよい例外か。画面のスレッドで起きた、Compose の文字選択の「SelectionLayout must not be empty」だけ。
+     * (選択の長押し・ドラッグの途中で、選べる文字が消えたときに出る。選択の操作が 1 回止まるだけで、画面は壊れない)
+     */
+    internal fun survivable(threadName: String, error: Throwable): Boolean {
+        if (threadName != "main") return false
+        var e: Throwable? = error
+        var depth = 0
+        while (e != null && depth++ < 5) {
+            if (e is IllegalStateException && e.message?.contains("SelectionLayout must not be empty") == true) return true
+            e = e.cause
+        }
+        return false
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -47,9 +79,12 @@ object CrashLog {
     }
 
     /** お知らせを出す記録がまだ見られていないか。 */
-    fun hasUnseen(context: Context): Boolean {
+    fun hasUnseen(context: Context): Boolean = hasUnseen(context, entries(context))
+
+    /** すでに読んだ [entries] から調べる(同じ記録を 2 度読まない)。 */
+    fun hasUnseen(context: Context, entries: List<Entry>): Boolean {
         val seen = prefs(context).getLong("seen", 0L)
-        return entries(context).any { it.serious && it.time > seen }
+        return entries.any { it.serious && it.time > seen }
     }
 
     /** いまある記録を「見た」ことにする(お知らせを出し直さない)。 */
@@ -90,9 +125,14 @@ object CrashLog {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         return runCatching {
             am.getHistoricalProcessExitReasons(context.packageName, 0, 20).filter { it.reason in abnormal }.take(5).map { e ->
-                val trace = if (e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || e.reason == ApplicationExitInfo.REASON_ANR) {
-                    runCatching { e.traceInputStream?.bufferedReader()?.use { it.readText().take(1500) } }.getOrNull()
-                } else null
+                val trace = when (e.reason) {
+                    // ネイティブのクラッシュは、文字ではなく protobuf で渡される。読める形にする
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> runCatching { e.traceInputStream?.use { readLimited(it, MAX_TRACE) } }.getOrNull()?.let { raw ->
+                        TombstoneText.decode(raw) ?: ("(詳しい記録を読み取れませんでした)\n" + TombstoneText.printableRuns(raw))
+                    }
+                    ApplicationExitInfo.REASON_ANR -> runCatching { e.traceInputStream?.bufferedReader()?.use { it.readText().take(1500) } }.getOrNull()
+                    else -> null
+                }
                 Entry(
                     e.timestamp, reasonName(e.reason),
                     (e.description?.takeIf { it.isNotBlank() } ?: "") + (trace?.let { "\n$it" } ?: ""),
@@ -100,6 +140,20 @@ object CrashLog {
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    private const val MAX_TRACE = 4 * 1024 * 1024
+
+    /** 最大 max バイトまで読む(それより大きい分は読まない)。 */
+    private fun readLimited(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (out.size() < max) {
+            val n = input.read(buf, 0, minOf(buf.size, max - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     /** 日時つきの 1 行目と詳しい内容(報告に添える文字用)。OS の記録だけ。消去より前のものは含めない。 */

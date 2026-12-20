@@ -362,7 +362,7 @@ class XlsxFile(private val read: (String) -> ByteArray?) : SheetBook {
                             val st = styles.getOrNull(style)
                             when {
                                 raw.isEmpty() -> ""
-                                st != null && XlsxFormat.isDateFormat(st.numFmtId, st.code) -> XlsxFormat.dateText(raw, date1904)
+                                st != null && XlsxFormat.isDateFormat(st.numFmtId, st.code) -> XlsxFormat.dateTextFor(raw, st.numFmtId, st.code, date1904)
                                 st != null -> XlsxFormat.formatNumber(raw, st.code ?: XlsxFormat.builtinCode(st.numFmtId))
                                 else -> XlsxFormat.numberText(raw)
                             }

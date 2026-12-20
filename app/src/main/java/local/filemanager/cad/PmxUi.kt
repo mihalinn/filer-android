@@ -59,7 +59,7 @@ private class PmxScene(
 private sealed interface PmxLoad {
     data object Busy : PmxLoad
     class Ok(val scene: PmxScene) : PmxLoad
-    data class Fail(val message: String) : PmxLoad
+    data class Fail(override val message: String) : PmxLoad, LoadFailure
 }
 
 /** モデルの画像を読むときの、長い辺の上限(ピクセル)。枚数が多いほど小さくする(4096 四方を何枚も読むと、メモリが足りなくなるため)。 */
@@ -149,10 +149,13 @@ private fun loadPmx(fs: Fs, item: FileItem): PmxLoad = try {
     }
     PmxLoad.Ok(PmxScene(model, images, shadowOf, wanted, got, cel))
 } catch (e: OpException) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     PmxLoad.Fail(e.message ?: Txt(R.string.model_ui_001))
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     PmxLoad.Fail(e.message ?: Txt(R.string.model_ui_002))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     PmxLoad.Fail(Txt(R.string.model_ui_003))
 }
 
@@ -164,7 +167,7 @@ private fun loadPmx(fs: Fs, item: FileItem): PmxLoad = try {
 @Composable
 internal fun PmxPane(fs: Fs, item: FileItem, bars: Boolean, onTap: () -> Unit) {
     val load = produceState<PmxLoad>(PmxLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadPmx(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("PMX の解析") { loadPmx(fs, item) } }
     }.value
     when (load) {
         PmxLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }

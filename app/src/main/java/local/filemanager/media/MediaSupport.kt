@@ -63,7 +63,15 @@ class RandomSourceDataSource(private val opener: (String) -> RandomSource?) : Ba
         uri = dataSpec.uri
         transferInitializing(dataSpec)
         val path = dataSpec.uri.path ?: throw IOException(Txt(R.string.media_support_002))
-        val s = opener(path) ?: throw IOException(Txt(R.string.media_support_003))
+        val s = try {
+            opener(path)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            // 通信のライブラリなどの予期しない例外は、IO の失敗として渡す(再生エンジンが数回やり直してくれる)
+            DebugMode.error("再生", "NAS のファイルを開くのに失敗", e)
+            throw IOException(e)
+        } ?: throw IOException(Txt(R.string.media_support_003))
         src = s
         // .m2ts(192 バイト単位)や .aiff は、再生エンジンが読める形(188 バイトの TS / WAV)に見せかける
         val shim = if (Shims.needed(path)) Shims.detect(path, s) else null
@@ -80,7 +88,15 @@ class RandomSourceDataSource(private val opener: (String) -> RandomSource?) : Ba
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
-        val n = reader?.read(buffer, offset, length) ?: return C.RESULT_END_OF_INPUT
+        val n = try {
+            reader?.read(buffer, offset, length) ?: return C.RESULT_END_OF_INPUT
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            // これを包まずに投げると、再生エンジンは「予期しない失敗」として、やり直さずに止まってしまう
+            DebugMode.error("再生", "読み取りで予期しない失敗(IO の失敗として渡して、やり直してもらう)", e)
+            throw IOException(e)
+        }
         if (n < 0) return C.RESULT_END_OF_INPUT
         bytesTransferred(n)
         return n

@@ -17,12 +17,105 @@ object Dxf {
     // ---------------------------------------------------------------- 読み込みの準備
 
     fun parse(bytes: ByteArray): CadDrawing {
-        if (bytes.size >= 22 && String(bytes, 0, 22, Charsets.ISO_8859_1).startsWith("AutoCAD Binary DXF")) {
-            throw OpException(Txt(R.string.dxf_001))
-        }
-        val text = decode(bytes)
+        // バイナリ形式は、文字形式と同じグループコードと値の並びに直してから、同じ読み方で読む
+        val text = if (isBinary(bytes)) binaryToText(bytes) else decode(bytes)
         val ents = readEntities(text)
         return Converter(ents).convert()
+    }
+
+    fun isBinary(b: ByteArray): Boolean = b.size >= 22 && String(b, 0, 18, Charsets.ISO_8859_1) == "AutoCAD Binary DXF"
+
+    private enum class Kind { STR, I16, I32, I64, DBL, BYTE, BIN }
+
+    /** グループコードごとの値の型(DXF の仕様) */
+    private fun kindOf(code: Int): Kind = when (code) {
+        in 0..9 -> Kind.STR
+        in 10..59 -> Kind.DBL
+        in 60..79 -> Kind.I16
+        in 90..99 -> Kind.I32
+        in 100..102, 105 -> Kind.STR
+        in 110..149 -> Kind.DBL
+        in 160..169 -> Kind.I64
+        in 170..179 -> Kind.I16
+        in 210..239 -> Kind.DBL
+        in 270..289 -> Kind.I16
+        in 290..299 -> Kind.BYTE
+        in 300..309 -> Kind.STR
+        in 310..319 -> Kind.BIN
+        in 320..369 -> Kind.STR
+        in 370..389 -> Kind.I16
+        in 390..399 -> Kind.STR
+        in 400..409 -> Kind.I16
+        in 410..419 -> Kind.STR
+        in 420..429 -> Kind.I32
+        in 430..439 -> Kind.STR
+        in 440..459 -> Kind.I32
+        in 460..469 -> Kind.DBL
+        in 470..481 -> Kind.STR
+        in 999..1009 -> Kind.STR
+        in 1010..1059 -> Kind.DBL
+        in 1060..1070 -> Kind.I16
+        1071 -> Kind.I32
+        else -> Kind.STR
+    }
+
+    private fun plain(d: Double): String {
+        if (!d.isFinite()) return "0"
+        val s = d.toString()
+        return if (s.indexOf('E') >= 0) java.math.BigDecimal(s).toPlainString() else s
+    }
+
+    /**
+     * バイナリ形式の DXF を、文字形式と同じ「グループコードの行・値の行」の並びにする(読み方を 1 つにするため)。
+     * 先頭は 22 バイトの目印。R13 以降はグループコードが 2 バイト、R12 以前は 1 バイト(255 のときは続く 2 バイト)。
+     * 文字の符号は、ヘッダーの $ACADVER(AC1021 以降は UTF-8)と $DWGCODEPAGE から決める。途中で切れていても、読めたところまで返す。
+     */
+    internal fun binaryToText(b: ByteArray): String {
+        val n = b.size
+        var p = 22
+        val wide = n > 23 && b[22] == 0.toByte() && b[23] == 0.toByte()
+        val out = StringBuilder(minOf(n.toLong() * 3, 1L shl 28).toInt())
+        var cs: Charset = Charsets.ISO_8859_1
+        var lastVar = ""
+        fun u16(at: Int) = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8)
+        fun i32(at: Int) = u16(at) or (u16(at + 2) shl 16)
+        while (p < n) {
+            var code: Int
+            if (wide) {
+                if (p + 2 > n) break
+                code = u16(p); p += 2
+            } else {
+                code = b[p++].toInt() and 0xFF
+                if (code == 255) { if (p + 2 > n) break; code = u16(p); p += 2 }
+            }
+            val value: String
+            when (kindOf(code)) {
+                Kind.STR -> {
+                    var e = p
+                    while (e < n && b[e] != 0.toByte()) e++
+                    value = String(b, p, e - p, cs)
+                    p = minOf(e + 1, n)
+                    if (code == 9) lastVar = value
+                    else if (code == 3 && lastVar == "\$DWGCODEPAGE") cs = codepage(value.uppercase()) ?: cs
+                    else if (code == 1 && lastVar == "\$ACADVER" && (value.removePrefix("AC").toIntOrNull() ?: 0) >= 1021) cs = Charsets.UTF_8
+                }
+                Kind.I16 -> { if (p + 2 > n) break; value = u16(p).toShort().toString(); p += 2 }
+                Kind.I32 -> { if (p + 4 > n) break; value = i32(p).toString(); p += 4 }
+                Kind.I64 -> { if (p + 8 > n) break; value = (i32(p).toLong() and 0xFFFFFFFFL or (i32(p + 4).toLong() shl 32)).toString(); p += 8 }
+                Kind.DBL -> { if (p + 8 > n) break; value = plain(java.lang.Double.longBitsToDouble(i32(p).toLong() and 0xFFFFFFFFL or (i32(p + 4).toLong() shl 32))); p += 8 }
+                Kind.BYTE -> { if (p + 1 > n) break; value = (b[p].toInt() and 0xFF).toString(); p += 1 }
+                Kind.BIN -> {
+                    if (p + 1 > n) break
+                    val len = b[p].toInt() and 0xFF
+                    if (p + 1 + len > n) break
+                    value = buildString { for (k in 0 until len) append("%02X".format(b[p + 1 + k].toInt() and 0xFF)) }
+                    p += 1 + len
+                }
+            }
+            out.append(code).append('\n').append(value).append('\n')
+            if (code == 0 && value == "EOF") break
+        }
+        return out.toString()
     }
 
     /** 文字コード: R2007 以降(AC1021〜)は UTF-8、それ以前は $DWGCODEPAGE(日本語なら ANSI_932 = Shift_JIS) */
@@ -92,23 +185,30 @@ object Dxf {
             return null
         }
 
-        fun d(code: Int, def: Double = 0.0): Double = str(code)?.trim()?.toDoubleOrNull() ?: def
-        fun i(code: Int, def: Int = 0): Int = str(code)?.trim()?.let { it.toIntOrNull() ?: it.toDoubleOrNull()?.toInt() } ?: def
+        fun d(code: Int, def: Double = 0.0): Double = str(code)?.trim()?.toDoubleFast() ?: def
+        fun i(code: Int, def: Int = 0): Int = str(code)?.trim()?.let { it.toIntOrNull() ?: it.toDoubleFast()?.toInt() } ?: def
         fun has(code: Int): Boolean = (0 until size).any { codes[it] == code }
         fun all(code: Int): List<String> = (0 until size).filter { codes[it] == code }.map { values[it] }
-        fun allD(code: Int): DoubleArray = all(code).map { it.trim().toDoubleOrNull() ?: 0.0 }.toDoubleArray()
+        fun allD(code: Int): DoubleArray = all(code).map { it.trim().toDoubleFast() ?: 0.0 }.toDoubleArray()
     }
 
     internal class Doc(
         val layers: List<Ent>,
         val blocks: Map<String, Pair<Ent, List<Ent>>>,
         val entities: List<Ent>,
+        /** 線種の定義(LTYPE)。名前(大文字)→ 要素の長さの並び(正: 線、負: すき間、0: 点) */
+        val ltypes: Map<String, DoubleArray> = emptyMap(),
+        /** ヘッダーの $LTSCALE(破線の大きさの全体の倍率) */
+        val ltscale: Double = 1.0,
     )
 
     internal fun readEntities(text: String): Doc {
         val layers = ArrayList<Ent>()
         val blocks = LinkedHashMap<String, Pair<Ent, List<Ent>>>()
         val entities = ArrayList<Ent>()
+        val ltypes = HashMap<String, DoubleArray>()
+        var ltscale = 1.0
+        var headerVar = ""
         var section = ""
         var cur: Ent? = null
         var block: Ent? = null
@@ -118,7 +218,10 @@ object Dxf {
             val e = cur ?: return
             cur = null
             when (section) {
-                "TABLES" -> if (e.type == "LAYER") layers.add(e)
+                "TABLES" -> when (e.type) {
+                    "LAYER" -> layers.add(e)
+                    "LTYPE" -> e.str(2)?.trim()?.uppercase()?.let { ltypes[it] = e.allD(49) }
+                }
                 "BLOCKS" -> when (e.type) {
                     "BLOCK" -> { block = e; blockEnts = ArrayList() }
                     "ENDBLK" -> {
@@ -139,7 +242,7 @@ object Dxf {
             // 1 行目: グループコード
             var eol = text.indexOf('\n', pos)
             if (eol < 0) break
-            val code = text.substring(pos, eol).trim().toIntOrNull()
+            val code = intInRange(text, pos, eol)
             pos = eol + 1
             if (pos > n) break
             eol = text.indexOf('\n', pos)
@@ -160,21 +263,28 @@ object Dxf {
             } else if (pendingSection && code == 2) {
                 section = value.trim().uppercase()
                 pendingSection = false
+            } else if (section == "HEADER") {
+                // ヘッダーは「9: 変数名」の次に値が来る。必要なのは $LTSCALE だけ
+                if (code == 9) headerVar = value.trim()
+                else if (headerVar == "\$LTSCALE" && code == 40) value.trim().toDoubleFast()?.takeIf { it > 0.0 && it.isFinite() }?.let { ltscale = it }
             } else {
                 cur?.add(code, value)
             }
         }
         flush()
-        return Doc(layers, blocks, entities)
+        return Doc(layers, blocks, entities, ltypes, ltscale)
     }
 
     // ---------------------------------------------------------------- 変換
 
-    private class Ctx(val xf: Xf, val layer: String?, val color: Int, val depth: Int)
+    /** ltype・lw: ブロックを置いた図形の線種・線の太さ(ブロックの中の「BYBLOCK」で使う) */
+    private class Ctx(val xf: Xf, val layer: String?, val color: Int, val depth: Int, val ltype: String? = null, val lw: Int = -3)
 
     private class Converter(val doc: Doc) {
         val b = CadBuilder()
         val layerColors = HashMap<String, Int>()
+        val layerLtype = HashMap<String, String>()
+        val layerLw = HashMap<String, Int>()
         var skipped = 0
 
         fun convert(): CadDrawing {
@@ -183,6 +293,8 @@ object Dxf {
                 val c = l.i(62, 7)
                 val tc = if (l.has(420)) 0xFF000000.toInt() or (l.i(420) and 0xFFFFFF) else 0
                 layerColors[name] = if (tc != 0) tc else Aci.rgb(abs(c))
+                l.str(6)?.trim()?.uppercase()?.let { layerLtype[name] = it }
+                if (l.has(370)) layerLw[name] = l.i(370, -3)
                 val off = c < 0 || (l.i(70) and 1) != 0
                 b.layer(name, !off)
             }
@@ -201,6 +313,44 @@ object Dxf {
                 aci == 256 -> layerColors[layerName] ?: 0
                 aci == 0 -> if (ctx.depth > 0) ctx.color else (layerColors[layerName] ?: 0)
                 else -> Aci.rgb(abs(aci))
+            }
+        }
+
+        // ---- 線種・線の太さ
+
+        /** 図形の線種の名前(大文字)。BYLAYER は層の線種、BYBLOCK はブロックを置いた図形の線種。実線なら null。 */
+        fun ltypeName(e: Ent, ln: String, ctx: Ctx): String? {
+            val n = e.str(6)?.trim()?.uppercase()
+            val name = when {
+                n == null || n == "BYLAYER" -> layerLtype[ln]
+                n == "BYBLOCK" -> ctx.ltype
+                else -> n
+            }
+            return name?.takeIf { it != "CONTINUOUS" && it != "BYLAYER" && it != "BYBLOCK" }
+        }
+
+        /** 線の太さ(1/100 mm)。標準(-3)や指定なしは 0.25 mm。 */
+        fun lweight(e: Ent, ln: String, ctx: Ctx): Int {
+            val w = e.i(370, -1)
+            val r = when {
+                w == -1 -> layerLw[ln] ?: -3
+                w == -2 -> ctx.lw
+                else -> w
+            }
+            return if (r < 0) 25 else r
+        }
+
+        private val styleCache = HashMap<String, Int>()
+
+        /** 図形の線種と太さから、CadBuilder の線の様式の番号を得る。 */
+        fun style(e: Ent, ln: String, ctx: Ctx): Int {
+            val name = ltypeName(e, ln, ctx)
+            val w = lweight(e, ln, ctx)
+            val ls = e.d(48, 1.0).let { if (it > 0.0 && it.isFinite()) it else 1.0 }
+            val key = "$name|$w|$ls"
+            return styleCache.getOrPut(key) {
+                val pattern = name?.let { DxfLinetype.pattern(it, doc.ltypes[it], doc.ltscale * ls) }
+                b.style(pattern, DxfLinetype.widthK(w))
             }
         }
 
@@ -258,7 +408,7 @@ object Dxf {
             when (e.type) {
                 "LINE" -> {
                     val l = layerId(ln)
-                    b.line(l, color(e, ln, ctx), xf.x(e.d(10), e.d(20)), xf.y(e.d(10), e.d(20)), xf.x(e.d(11), e.d(21)), xf.y(e.d(11), e.d(21)))
+                    b.line(l, color(e, ln, ctx), xf.x(e.d(10), e.d(20)), xf.y(e.d(10), e.d(20)), xf.x(e.d(11), e.d(21)), xf.y(e.d(11), e.d(21)), style(e, ln, ctx))
                 }
                 "CIRCLE" -> {
                     val m = mirror(e)
@@ -300,7 +450,7 @@ object Dxf {
                     val ids = if (e.has(13) && (e.d(13) != e.d(12) || e.d(23) != e.d(22))) 4 else 3
                     val pts = DoubleArray(ids * 2)
                     for (k in 0 until ids) { pts[k * 2] = xf.x(e.d(10 + k), e.d(20 + k)); pts[k * 2 + 1] = xf.y(e.d(10 + k), e.d(20 + k)) }
-                    b.poly(layerId(ln), color(e, ln, ctx), pts, ids, true)
+                    b.poly(layerId(ln), color(e, ln, ctx), pts, ids, true, style(e, ln, ctx))
                 }
                 "HATCH" -> hatch(e, ln, ctx)
                 "LEADER" -> {
@@ -308,7 +458,7 @@ object Dxf {
                     val n = minOf(xs.size, ys.size)
                     val pts = DoubleArray(n * 2)
                     for (k in 0 until n) { pts[k * 2] = xf.x(xs[k], ys[k]); pts[k * 2 + 1] = xf.y(xs[k], ys[k]) }
-                    b.poly(layerId(ln), color(e, ln, ctx), pts, n, false)
+                    b.poly(layerId(ln), color(e, ln, ctx), pts, n, false, style(e, ln, ctx))
                 }
                 "POINT" -> b.point(layerId(ln), color(e, ln, ctx), xf.x(e.d(10), e.d(20)), xf.y(e.d(10), e.d(20)))
                 // 寸法線と表は、図形の集まり(無名のブロック)として保存されている
@@ -317,7 +467,7 @@ object Dxf {
                     val blk = if (name != null) doc.blocks[name] else null
                     if (blk != null && ctx.depth < MAX_DEPTH) {
                         val shift = Xf(1.0, 0.0, 0.0, 1.0, -blk.first.d(10), -blk.first.d(20))
-                        run(blk.second, Ctx(shift.then(xf), ln.takeIf { it != "0" } ?: ctx.layer, color(e, ln, ctx), ctx.depth + 1))
+                        run(blk.second, Ctx(shift.then(xf), ln.takeIf { it != "0" } ?: ctx.layer, color(e, ln, ctx), ctx.depth + 1, ltypeName(e, ln, ctx), lweight(e, ln, ctx)))
                     } else skipped++
                 }
                 "XLINE", "RAY", "IMAGE", "VIEWPORT", "WIPEOUT", "OLE2FRAME", "MLINE", "MESH", "3DSOLID", "BODY", "REGION", "SURFACE", "LIGHT", "UNDERLAY", "TOLERANCE", "SEQEND" -> {}
@@ -336,16 +486,16 @@ object Dxf {
         fun emitPoly(e: Ent, ln: String, ctx: Ctx, pts: DoubleArray, count: Int, closed: Boolean) {
             val out = DoubleArray(count * 2)
             for (k in 0 until count) { out[k * 2] = ctx.xf.x(pts[k * 2], pts[k * 2 + 1]); out[k * 2 + 1] = ctx.xf.y(pts[k * 2], pts[k * 2 + 1]) }
-            b.poly(layerId(ln), color(e, ln, ctx), out, count, closed)
+            b.poly(layerId(ln), color(e, ln, ctx), out, count, closed, style(e, ln, ctx))
         }
 
         fun lwpolyline(e: Ent, ln: String, ctx: Ctx) {
             val xs = ArrayList<Double>(); val ys = ArrayList<Double>(); val bu = ArrayList<Double>()
             for (k in 0 until e.size) {
                 when (e.codes[k]) {
-                    10 -> { xs.add(e.values[k].trim().toDoubleOrNull() ?: 0.0); ys.add(0.0); bu.add(0.0) }
-                    20 -> if (ys.isNotEmpty()) ys[ys.size - 1] = e.values[k].trim().toDoubleOrNull() ?: 0.0
-                    42 -> if (bu.isNotEmpty()) bu[bu.size - 1] = e.values[k].trim().toDoubleOrNull() ?: 0.0
+                    10 -> { xs.add(e.values[k].trim().toDoubleFast() ?: 0.0); ys.add(0.0); bu.add(0.0) }
+                    20 -> if (ys.isNotEmpty()) ys[ys.size - 1] = e.values[k].trim().toDoubleFast() ?: 0.0
+                    42 -> if (bu.isNotEmpty()) bu[bu.size - 1] = e.values[k].trim().toDoubleFast() ?: 0.0
                 }
             }
             val closed = (e.i(70) and 1) != 0
@@ -411,10 +561,10 @@ object Dxf {
             val fx = ArrayList<Double>(); val fy = ArrayList<Double>()
             for (k in 0 until e.size) {
                 when (e.codes[k]) {
-                    10 -> { cx.add(e.values[k].trim().toDoubleOrNull() ?: 0.0); cy.add(0.0) }
-                    20 -> if (cy.isNotEmpty() && cy.size == cx.size && fx.size == 0) cy[cy.size - 1] = e.values[k].trim().toDoubleOrNull() ?: 0.0
-                    11 -> { fx.add(e.values[k].trim().toDoubleOrNull() ?: 0.0); fy.add(0.0) }
-                    21 -> if (fy.isNotEmpty()) fy[fy.size - 1] = e.values[k].trim().toDoubleOrNull() ?: 0.0
+                    10 -> { cx.add(e.values[k].trim().toDoubleFast() ?: 0.0); cy.add(0.0) }
+                    20 -> if (cy.isNotEmpty() && cy.size == cx.size && fx.size == 0) cy[cy.size - 1] = e.values[k].trim().toDoubleFast() ?: 0.0
+                    11 -> { fx.add(e.values[k].trim().toDoubleFast() ?: 0.0); fy.add(0.0) }
+                    21 -> if (fy.isNotEmpty()) fy[fy.size - 1] = e.values[k].trim().toDoubleFast() ?: 0.0
                 }
             }
             val pts: DoubleArray = if (cx.size > deg && knots.size == cx.size + deg + 1) {
@@ -484,7 +634,7 @@ object Dxf {
                     val oy = iy + (cc * dc) * sr + (r * dr) * cr
                     val local = Xf(sx * cr, sx * sr, -sy * sr, sy * cr, ox, oy)
                     val shift = Xf(1.0, 0.0, 0.0, 1.0, -bx, -by)
-                    run(blk.second, Ctx(shift.then(local).then(ctx.xf), ln.takeIf { it != "0" } ?: ctx.layer, c, ctx.depth + 1))
+                    run(blk.second, Ctx(shift.then(local).then(ctx.xf), ln.takeIf { it != "0" } ?: ctx.layer, c, ctx.depth + 1, ltypeName(e, ln, ctx), lweight(e, ln, ctx)))
                 }
             }
         }
@@ -499,7 +649,7 @@ object Dxf {
             val loops = ArrayList<DoubleArray>()
             fun num(code: Int): Double? {
                 // 次に現れる code の値を読み、その次の位置へ進む(間に別のコードがあれば読み飛ばさず失敗)
-                if (k < e.size && e.codes[k] == code) { val v = e.values[k].trim().toDoubleOrNull(); k++; return v }
+                if (k < e.size && e.codes[k] == code) { val v = e.values[k].trim().toDoubleFast(); k++; return v }
                 return null
             }
             for (p in 0 until pathCount) {
@@ -689,4 +839,51 @@ internal object DxfText {
         }
         return clean(sb.toString())
     }
+}
+
+/** DXF の線種(破線の並び)と線の太さを、描画の様式にする。Android に依存しない。 */
+internal object DxfLinetype {
+    // 線種の定義(LTYPE)が無いときの、AutoCAD の標準の線種(mm 単位の版)。点は 0
+    private val standard: Map<String, DoubleArray> = mapOf(
+        "DASHED" to doubleArrayOf(12.7, -6.35),
+        "DASHED2" to doubleArrayOf(6.35, -3.175),
+        "DASHEDX2" to doubleArrayOf(25.4, -12.7),
+        "HIDDEN" to doubleArrayOf(6.35, -3.175),
+        "HIDDEN2" to doubleArrayOf(3.175, -1.5875),
+        "CENTER" to doubleArrayOf(31.75, -6.35, 6.35, -6.35),
+        "CENTER2" to doubleArrayOf(19.05, -3.175, 3.175, -3.175),
+        "PHANTOM" to doubleArrayOf(31.75, -6.35, 6.35, -6.35, 6.35, -6.35),
+        "PHANTOM2" to doubleArrayOf(15.875, -3.175, 3.175, -3.175, 3.175, -3.175),
+        "DASHDOT" to doubleArrayOf(12.7, -6.35, 0.0, -6.35),
+        "DASHDOT2" to doubleArrayOf(6.35, -3.175, 0.0, -3.175),
+        "DOT" to doubleArrayOf(0.0, -6.35),
+        "DOT2" to doubleArrayOf(0.0, -3.175),
+        "DIVIDE" to doubleArrayOf(12.7, -6.35, 0.0, -6.35, 0.0, -6.35),
+        "BORDER" to doubleArrayOf(12.7, -6.35, 12.7, -6.35, 0.0, -6.35),
+    )
+
+    /**
+     * 線種 name の破線の並び(線・すき間・線・すき間…の偶数個。図面の長さの単位で、scale 倍)。実線なら null。
+     * def は LTYPE の要素(正: 線、負: すき間、0: 点)。点は、全体の長さの 10% の短い線にする。
+     */
+    fun pattern(name: String, def: DoubleArray?, scale: Double): DoubleArray? {
+        val el = def?.takeIf { it.isNotEmpty() } ?: standard[name] ?: return null
+        val total = el.sumOf { Math.abs(it) }
+        if (!(total > 0.0) || !total.isFinite() || !(scale > 0.0)) return null
+        val dot = total * 0.1
+        val segs = ArrayList<Pair<Boolean, Double>>()
+        for (v in el) {
+            if (!v.isFinite()) return null
+            val on = v >= 0.0
+            val len = if (v == 0.0) dot else Math.abs(v)
+            if (segs.isNotEmpty() && segs.last().first == on) segs[segs.size - 1] = on to (segs.last().second + len) else segs.add(on to len)
+        }
+        if (!segs.first().first) segs.add(0, true to 0.0) // 最初は「線」から(すき間で始まる定義は、長さ 0 の線を足す)
+        if (segs.size % 2 == 1) segs.add(false to 0.0)
+        if (segs.all { it.first || it.second == 0.0 }) return null // すき間が無い = 実線
+        return DoubleArray(segs.size) { segs[it].second * scale }
+    }
+
+    /** 線の太さ(1/100 mm)→ 標準(0.25 mm)に対する倍率。細すぎて見えなくならないよう、下限を 0.6 にする。 */
+    fun widthK(w: Int): Float = (w / 25.0).coerceIn(0.6, 8.0).toFloat()
 }

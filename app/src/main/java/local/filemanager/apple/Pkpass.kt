@@ -153,7 +153,7 @@ object Pkpass {
         var tr: Map<String, String> = emptyMap()
         for (loc in locales) {
             val n = names.firstOrNull { it.equals("$loc.lproj/pass.strings", ignoreCase = true) }
-            if (n != null) { tr = read(n)?.let { runCatching { strings(it) }.getOrNull() } ?: emptyMap(); break }
+            if (n != null) { tr = read(n)?.let { runLogged("Pkpass") { strings(it) }.getOrNull() } ?: emptyMap(); break }
         }
         val style = STYLES.firstOrNull { root.containsKey(it) } ?: "generic"
         val body = Json.obj(root[style]) ?: emptyMap()

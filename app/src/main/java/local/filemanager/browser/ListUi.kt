@@ -98,6 +98,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
 
     Column(Modifier.fillMaxSize()) {
         if (dir != null && !inSearch) Breadcrumb(vm, dir)
+        if (inSearch && (dir != null || screen is Screen.Cat)) SearchFilterBar(vm, showKind = dir != null)
         // 読み込み中の細いバーは、出ていないときも場所を空けておく(出し入れで一覧が上下にずれて、引っ張る動きがカクつくため)
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (vm.loading || vm.searching) {
@@ -119,8 +120,17 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
                     else -> vm.openOrView(item)
                 }
             }
+            // 一覧の位置の記憶の鍵(検索の結果は覚えない)。戻ったとき、読み込みが終わってから位置を戻す
+            val memKey = when (screen) {
+                is Screen.Dir -> ScrollMemory.dirKey(screen.fsId, screen.path)
+                is Screen.Cat -> "cat:${screen.cat.name}"
+                else -> "trash"
+            }
+            val memReady = !vm.loading
             if (vm.gridView && screen != Screen.Trash) {
+                val gridState = rememberKeptGridState(vm.scrollMemory, "$memKey#grid", memReady, save = !inSearch)
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = if (vm.gridCols > 0) GridCells.Fixed(vm.gridCols) else GridCells.Adaptive(104.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(8.dp),
@@ -138,7 +148,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
                         )
                     }
                 }
-            } else LazyColumn(Modifier.fillMaxSize()) {
+            } else LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState(vm.scrollMemory, "$memKey#list", memReady, save = !inSearch)) {
                 items(list, key = { it.path }) { item ->
                     // 検索・分類の一覧は場所がばらばらなので、元のフォルダも表示する
                     val extra = when {
@@ -161,7 +171,7 @@ internal fun ListScreen(vm: FmViewModel, screen: Screen, actions: Actions) {
             }
             if (list.isEmpty()) {
                 val text = when {
-                    inSearch && vm.searchQuery.isNullOrBlank() -> Txt(R.string.list_ui_001)
+                    inSearch && vm.searchQuery.isNullOrBlank() && !vm.searchHasFilter -> Txt(R.string.list_ui_001)
                     inSearch -> if (vm.searching) Txt(R.string.list_ui_002) else Txt(R.string.list_ui_003)
                     vm.loading -> Txt(R.string.list_ui_004)
                     vm.listError != null -> vm.listError!!

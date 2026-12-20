@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.FolderZip
@@ -53,6 +56,8 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -168,7 +173,7 @@ private fun MainScreen(vm: FmViewModel, actions: Actions) {
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            AppDrawer(vm, close = { scope.launch { drawer.close() } }, onPending = { pending = it })
+            AppDrawer(vm, close = { scope.launch { drawer.close() } }, onPending = { pending = it }, open = drawer.currentValue != DrawerValue.Closed || drawer.targetValue != DrawerValue.Closed)
         },
     ) {
         Scaffold(
@@ -178,11 +183,31 @@ private fun MainScreen(vm: FmViewModel, actions: Actions) {
             bottomBar = { BottomBar(vm, actions) { pending = it } },
             floatingActionButton = {
                 if (vm.screen is Screen.Dir && vm.selected.isEmpty() && vm.searchQuery == null && vm.clip == null && vm.pick == null) {
-                    FloatingActionButton(
-                        onClick = { pending = Pending.NewFolder },
-                        containerColor = pal.accent,
-                        contentColor = pal.onAccent,
-                    ) { Icon(Icons.Default.Add, Txt(R.string.screens_005)) }
+                    var addMenu by remember { mutableStateOf(false) }
+                    Box {
+                        FloatingActionButton(
+                            onClick = { addMenu = true },
+                            containerColor = pal.accent,
+                            contentColor = pal.onAccent,
+                        ) { Icon(Icons.Default.Add, Txt(R.string.screens_005)) }
+                        DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(Txt(R.string.screens_005)) },
+                                leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
+                                onClick = { addMenu = false; pending = Pending.NewFolder },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(Txt(R.string.new_file_text)) },
+                                leadingIcon = { Icon(Icons.Default.NoteAdd, null) },
+                                onClick = { addMenu = false; pending = Pending.NewFile(NewFileKind.TEXT) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(Txt(R.string.new_file_other)) },
+                                leadingIcon = { Icon(Icons.Default.InsertDriveFile, null) },
+                                onClick = { addMenu = false; pending = Pending.NewFileKinds },
+                            )
+                        }
+                    }
                 }
             },
         ) { pad ->
@@ -205,11 +230,13 @@ private fun MainScreen(vm: FmViewModel, actions: Actions) {
             }
         }
     }
-    PendingDialogs(pending, vm) { pending = null }
+    // 開いている窓(ダイアログ)の出入りを記録する(名前だけ。中身は残さない)
+    LaunchedEffect(pending?.javaClass?.simpleName) { if (DebugMode.enabled) DebugMode.log("画面", "窓 ${pending?.javaClass?.simpleName ?: "閉じた"}") }
+    PendingDialogs(pending, vm, next = { pending = it }) { pending = null }
     UpdateDialog(vm.updater)
     vm.conflictPrompt?.let { ConflictDialog(vm, it) }
     // 画像・テキストのビューアは、一覧の上に重ねて表示する
-    vm.viewer?.let { ViewerScreen(vm, it) }
+    vm.viewer?.let { androidx.compose.runtime.key(it) { ViewerScreen(vm, it) } }
     }
 }
 
@@ -250,7 +277,7 @@ private fun TopBar(vm: FmViewModel, onMenu: () -> Unit, onPending: (Pending) -> 
 
         query != null -> {
             val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            LaunchedEffect(Unit) { runLogged("Screens") { focus.requestFocus() } }
             TopAppBar(
                 title = {
                     Box {
@@ -302,7 +329,10 @@ private fun TopBar(vm: FmViewModel, onMenu: () -> Unit, onPending: (Pending) -> 
                         if (!vm.homeEditing) IconButton(onClick = { vm.homeEditing = true }) { Icon(Icons.Default.Edit, Txt(R.string.screens_018)) }
                         IconButton(onClick = { onPending(Pending.Display) }) { Icon(Icons.Default.Tune, Txt(R.string.screens_019)) }
                     }
-                    is Screen.Cat -> gridToggle()
+                    is Screen.Cat -> {
+                        gridToggle()
+                        IconButton(onClick = { onPending(Pending.Display) }) { Icon(Icons.Default.Tune, Txt(R.string.screens_021)) }
+                    }
                     is Screen.Settings -> {}
                     is Screen.Analyze -> if (screen.fsId != null && !vm.analyzing) {
                         IconButton(onClick = vm::rescan) { Icon(Icons.Default.Refresh, Txt(R.string.screens_020)) }

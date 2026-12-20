@@ -44,12 +44,12 @@ internal class SideSub(val label: String, val mime: String, val text: String, va
 internal fun findSubtitles(fs: Fs, video: FileItem): List<SideSub> {
     if (video.kind != FileKind.VIDEO) return emptyList()
     val dir = fs.parent(video.path) ?: return emptyList()
-    val siblings = runCatching { fs.list(dir) }.getOrNull() ?: return emptyList()
+    val siblings = runLogged("PlayerSetup") { fs.list(dir) }.getOrNull() ?: return emptyList()
     val sizes = siblings.filter { !it.isDir }.associate { it.name to it.size }
     val out = ArrayList<SideSub>()
     for (f in SubtitleFiles.pick(video.name, sizes.keys.toList())) {
         if ((sizes[f.name] ?: Long.MAX_VALUE) > 2 * 1024 * 1024) continue
-        val bytes = runCatching { fs.open(fs.child(dir, f.name)).use { it.readBytes() } }.getOrNull() ?: continue
+        val bytes = runLogged("PlayerSetup") { fs.open(fs.child(dir, f.name)).use { it.readBytes() } }.getOrNull() ?: continue
         val mime = when (f.ext) {
             "ass", "ssa" -> MimeTypes.TEXT_SSA
             "vtt" -> MimeTypes.TEXT_VTT
@@ -82,7 +82,7 @@ private class FfmpegRenderersFactory(ctx: Context) : DefaultRenderersFactory(ctx
             context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
             eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
         )
-        runCatching {
+        runLogged("PlayerSetup") {
             out.add(FfmpegVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY))
         }
     }
@@ -101,7 +101,7 @@ private class FfmpegRenderersFactory(ctx: Context) : DefaultRenderersFactory(ctx
             context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
             audioSink, eventHandler, eventListener, out,
         )
-        runCatching { out.add(FfmpegAudioRenderer(eventHandler, eventListener, audioSink)) }
+        runLogged("PlayerSetup") { out.add(FfmpegAudioRenderer(eventHandler, eventListener, audioSink)) }
     }
 }
 
@@ -111,9 +111,12 @@ internal fun createPlayer(ctx: Context, req: FmViewModel.ViewerRequest, subs: Li
     // 「filer」の宛先(NAS のファイル、と、変換が要る端末内のファイル)は、RandomSourceDataSource で読む
     val upstream: DataSource.Factory = DefaultDataSource.Factory(ctx, RandomSourceDataSource.Factory { path -> openSource(fs, path) })
     // 放送を録画した TS でも、途中の位置から正しく始められるように
-    val extractors = DefaultExtractorsFactory()
-        .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
-        .setConstantBitrateSeekingEnabled(true)
+    val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+    // 音声の一部に時刻が付いていない録画 TS でも止まらないように、TS の読み取りだけ差し替える(TsAudioFix.kt)
+    val extractors = TsFixingExtractors(
+        DefaultExtractorsFactory().setTsExtractorFlags(tsFlags).setConstantBitrateSeekingEnabled(true),
+        tsFlags,
+    )
     val renderers = FfmpegRenderersFactory(ctx).setEnableDecoderFallback(true)
     val isAudio = req.files[req.index].kind == FileKind.AUDIO
     val player = ExoPlayer.Builder(ctx, renderers)
@@ -151,11 +154,11 @@ internal fun createPlayer(ctx: Context, req: FmViewModel.ViewerRequest, subs: Li
 }
 
 /** この端末が、その形式の映像を再生できるデコーダーの名前(上限サイズつき)。無ければ空。 */
-private fun deviceDecoders(mime: String): List<String> = runCatching {
+private fun deviceDecoders(mime: String): List<String> = runLogged("PlayerSetup") {
     MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
         .filter { !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) } }
         .map { info ->
-            val v = runCatching { info.getCapabilitiesForType(mime).videoCapabilities }.getOrNull()
+            val v = runLogged("PlayerSetup") { info.getCapabilitiesForType(mime).videoCapabilities }.getOrNull()
             if (v != null) Txt(R.string.player_setup_001, info.name, v.supportedWidths.upper, v.supportedHeights.upper) else info.name
         }
 }.getOrDefault(emptyList())

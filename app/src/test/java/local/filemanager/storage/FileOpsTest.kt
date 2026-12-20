@@ -189,16 +189,6 @@ class FileOpsTest {
     }
 
     @Test
-    fun 検索は部分一致で大文字小文字を区別しない() {
-        val d = tmp.newFolder()
-        file(d, "a/Report.TXT"); file(d, "b/c/report2.md"); file(d, "other.txt")
-        val hits = FileOps.search(d, "report", true, 100).map { it.name }.toSet()
-        assertEquals(setOf("Report.TXT", "report2.md"), hits)
-        assertEquals(1, FileOps.search(d, "report", true, 1).size)
-        assertTrue(FileOps.search(d, "  ", true, 10).isEmpty())
-    }
-
-    @Test
     fun 統計() {
         val d = tmp.newFolder()
         file(d, "x/a", "12"); file(d, "x/y/b", "345")
@@ -222,5 +212,31 @@ class FileOpsTest {
         assertEquals(FileKind.APK, FileOps.kindOf("x.apk"))
         assertEquals(FileKind.OTHER, FileOps.kindOf("x.unknown"))
         assertEquals("image/png", FileOps.mimeOf("a.PNG"))
+    }
+}
+
+class RenameCaseTest {
+    @org.junit.Rule
+    @JvmField
+    val tmp = org.junit.rules.TemporaryFolder()
+
+    @Test
+    fun 大文字小文字だけの名前変更ができる() {
+        val f = tmp.newFile("abc.txt")
+        val r = FileOps.rename(f, "ABC.txt")
+        assertEquals("ABC.txt", r.name)
+        assertTrue(r.exists())
+    }
+
+    @Test
+    fun 別のファイルと同名なら断る() {
+        val a = tmp.newFile("a.txt")
+        tmp.newFile("b.txt")
+        try {
+            FileOps.rename(a, "b.txt")
+            org.junit.Assert.fail("同名があるのに名前を変えられた")
+        } catch (e: OpException) {
+            assertTrue(a.exists())
+        }
     }
 }

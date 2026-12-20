@@ -225,7 +225,7 @@ internal object Mp4Audio {
         val moovSize = moov(0).size
         val offset = ftyp.size.toLong() + moovSize + 8
         val total = pk.sizes.sumOf { it.toLong() }
-        if (total > data.size || total + offset > Int.MAX_VALUE - 16) return null
+        if (total < 0 || pk.sizes.any { it < 0 } || total > data.size || total + offset > Int.MAX_VALUE - 16) return null
         val out = ByteArrayOutputStream(offset.toInt() + total.toInt())
         out.write(ftyp)
         out.write(moov(offset))

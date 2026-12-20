@@ -42,6 +42,16 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var sortAsc by mutableStateOf(prefs.getBoolean("sortAsc", true))
         private set
+    /** ホームの分類(画像・音声・動画など)の一覧だけの並び順。フォルダの並び順とは別に覚える。初めは新しい順。 */
+    var catSortKey by mutableStateOf(runLogged("FmViewModel") { SortKey.valueOf(prefs.getString("catSortKey", "DATE")!!) }.getOrDefault(SortKey.DATE))
+        private set
+    var catSortAsc by mutableStateOf(prefs.getBoolean("catSortAsc", false))
+        private set
+
+    /** いま開いている画面の並び順(分類の一覧は分類用、そのほかは共通のもの)。 */
+    val shownSortKey: SortKey get() = if (screen is Screen.Cat) catSortKey else sortKey
+    val shownSortAsc: Boolean get() = if (screen is Screen.Cat) catSortAsc else sortAsc
+
     var showHidden by mutableStateOf(prefs.getBoolean("showHidden", false))
         private set
     var themeMode by mutableStateOf(prefs.getString("theme", "light") ?: "light")
@@ -184,13 +194,16 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     private var trashOrigins: Map<String, String> = emptyMap()
 
     init {
+        DebugMode.d("画面") { "ViewModel を作成" }
+        // 画面下に出るお知らせは、全部ログにも残す
+        viewModelScope.launch { Ops.messages.collect { DebugMode.log("お知らせ", it) } }
         refreshVolumes()
         if (Ops.busy != null) {
             // アプリを閉じている間に始めた操作がまだ続いている。終わったら一覧を取り直す
             viewModelScope.launch {
                 snapshotFlow { Ops.busy }.first { it == null }
                 reload()
-                refreshVolumes()
+                refreshVolumesInBackground()
             }
         } else {
             // 前回までに取り込んだ NAS のファイルの一時コピーを片付ける(操作中は、使っているものを消さない)
@@ -207,7 +220,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     private val itemFs: Fs get() = (screen as? Screen.Dir)?.let { fsOf(it.fsId) } ?: LocalFs
 
     private fun readSortKey(): SortKey =
-        runCatching { SortKey.valueOf(prefs.getString("sortKey", "NAME")!!) }.getOrDefault(SortKey.NAME)
+        runLogged("FmViewModel") { SortKey.valueOf(prefs.getString("sortKey", "NAME")!!) }.getOrDefault(SortKey.NAME)
 
     /** まだ保存されていない(初めての)ときだけ initial の内容を使う。 */
     private fun readPlaces(key: String, initial: () -> List<Place> = { emptyList() }): List<Place> {
@@ -308,7 +321,6 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                 SettingsPage.ABOUT -> R.string.settings_ui_048
                 SettingsPage.LICENSES -> R.string.fm_view_model_010
                 SettingsPage.FORMATS -> R.string.fm_view_model_011
-                SettingsPage.DEVELOPER -> R.string.fm_view_model_012
             },
         )
         is Screen.Dir -> if (sameDir(s.path, rootPath(s))) {
@@ -317,7 +329,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun placeLabel(p: Place): String = when {
-        p.fsId == "cat" -> runCatching { Category.valueOf(p.path).label }.getOrDefault(p.path)
+        p.fsId == "cat" -> runLogged("FmViewModel") { Category.valueOf(p.path).label }.getOrDefault(p.path)
         p.fsId == "local" -> File(p.path).name.ifEmpty { Txt(R.string.fm_view_model_014) }
         p.path.isEmpty() -> remoteName(p.fsId)
         else -> "${remoteName(p.fsId)}: ${p.path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }}"
@@ -334,7 +346,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     /** 場所を開く。NAS の p.path が空なら、その接続先の「最初のフォルダ」を開く。 */
     fun openPlace(p: Place) {
         when {
-            p.fsId == "cat" -> runCatching { Category.valueOf(p.path) }.getOrNull()?.let { openCategory(it) }
+            p.fsId == "cat" -> runLogged("FmViewModel") { Category.valueOf(p.path) }.getOrNull()?.let { openCategory(it) }
             p.fsId.startsWith("smb:") && p.path.isEmpty() ->
                 remotes.firstOrNull { "smb:${it.id}" == p.fsId }?.let { openRemote(it) }
             else -> openDir(p.fsId, p.path)
@@ -398,7 +410,13 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         listError = null
     }
 
+    /** 画面ごとのスクロール位置の記憶(戻ったとき、先頭でなく離れたときの位置に戻すため)。 */
+    val scrollMemory = ScrollMemory()
+
     fun openDir(fsId: String, path: String, track: Boolean = true) {
+        DebugMode.d("移動") { "フォルダを開く fs=$fsId path=$path track=$track" }
+        // 新しく入る(タップ・履歴など)ときは先頭から。上へ戻る・パンくずで戻る(track = false)ときだけ、前の位置に戻す
+        if (track) scrollMemory.remove(ScrollMemory.dirKey(fsId, path))
         // 履歴・ブックマークなどで anchor の外のフォルダへ移ったら、普通のストレージ直下を最上位に戻す
         if (fsId != "local" || anchor?.let { Nav.isUnder(it, path) } != true) anchor = null
         resetView()
@@ -417,33 +435,42 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     fun openRemote(r: RemoteConfig) = openDir("smb:${r.id}", r.startDir)
 
     fun openCategory(cat: Category) {
+        DebugMode.d("移動") { "分類を開く $cat" }
+        scrollMemory.remove("cat:${cat.name}")
         resetView()
         screen = Screen.Cat(cat)
         reload()
     }
 
     fun openTrash() {
+        DebugMode.d("移動") { "ごみ箱を開く" }
         resetView()
         screen = Screen.Trash
         reload()
     }
 
     fun openNetwork() {
+        DebugMode.d("移動") { "ネットワークを開く" }
         resetView()
         screen = Screen.Network
     }
 
     fun openSettings(page: SettingsPage = SettingsPage.MAIN) {
+        DebugMode.d("移動") { "設定を開く $page" }
+        // 下のページへ進むときは先頭から。戻って最初のページに着いたときは、離れたときの位置に戻す
+        if (page != SettingsPage.MAIN) scrollMemory.remove(ScrollMemory.settingsKey(page))
         anchor = null
         resetView()
         screen = Screen.Settings(page)
     }
 
     fun goHome() {
+        DebugMode.d("移動") { "ホームへ" }
         anchor = null
         resetView()
         screen = Screen.Home
-        refreshVolumes()
+        // 空き容量の問い合わせ(SD カードなどで止まりうる)は、画面のスレッドで行わない。いまの値をすぐ見せて、取れたら差し替える
+        refreshVolumesInBackground()
         refreshHome()
     }
 
@@ -518,7 +545,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                         fs, path, name, check = { ensureActive() }, progress = progress,
                         isLink = if (fs.isLocal) { p -> java.nio.file.Files.isSymbolicLink(java.nio.file.Paths.get(p)) } else { _ -> false },
                     )
-                    a to runCatching { fs.space(path) }.getOrNull()
+                    a to runLogged("FmViewModel") { fs.space(path) }.getOrNull()
                 }
                 analysis = result.first
                 analysisSpace = result.second
@@ -561,11 +588,11 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         homeJob = viewModelScope.launch {
             val dirs = volumes.map { it.dir }
-            val trash = withContext(Dispatchers.IO) { runCatching { Trash.totalSize(dirs) }.getOrDefault(0L) }
+            val trash = withContext(Dispatchers.IO) { runLogged("FmViewModel") { Trash.totalSize(dirs) }.getOrDefault(0L) }
             trashSize = trash
             val map = HashMap<Category, Pair<Int, Long>>()
             for (cat in Category.entries) {
-                map[cat] = withContext(Dispatchers.IO) { runCatching { Media.summary(ctx, cat) }.getOrDefault(0 to 0L) }
+                map[cat] = withContext(Dispatchers.IO) { runLogged("FmViewModel") { Media.summary(ctx, cat) }.getOrDefault(0 to 0L) }
                 categorySummary = HashMap(map)
             }
         }
@@ -581,7 +608,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshVolumesInBackground() {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { runCatching { readVolumes(ctx) }.getOrNull() }
+            val list = withContext(Dispatchers.IO) { runLogged("FmViewModel") { readVolumes(ctx) }.getOrNull() }
             if (list != null) volumes = list
         }
     }
@@ -593,6 +620,8 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         loading = true
         val key = sortKey
         val asc = sortAsc
+        val catKey = catSortKey
+        val catAsc = catSortAsc
         val hidden = showHidden
         val ctx = getApplication<Application>()
         val dirs = volumes.map { it.dir }
@@ -605,7 +634,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                             is Screen.Dir -> fsOf(s.fsId).list(s.path)
                                 ?.filter { hidden || !it.name.startsWith(".") }
                                 ?.let { FileOps.sort(it, key, asc) }
-                            is Screen.Cat -> Media.query(ctx, s.cat)
+                            is Screen.Cat -> FileOps.sort(Media.query(ctx, s.cat), catKey, catAsc)
                             Screen.Trash -> Trash.list(dirs).also { entries ->
                                 trashOrigins = entries.associate { it.item.path to File(it.origin).parent.orEmpty() }
                             }.map { it.item }
@@ -620,6 +649,8 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 items = list ?: emptyList()
                 listError = error
+                // 検索中に読み直したとき(引っ張って更新など)は、新しい一覧から絞り直す
+                if (screen is Screen.Cat) searchQuery?.let { setQuery(it) }
                 // 動作の記録に、一覧を読むのにかかった時間を残す(場所の名前は残さない)
                 val where = when (s) {
                     is Screen.Dir -> if (s.fsId == "local") "端末" else "NAS"
@@ -627,8 +658,10 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                     else -> "ごみ箱"
                 }
                 PerfLog.event("一覧($where) ${items.size} 件 ${android.os.SystemClock.elapsedRealtime() - startedMs}ms")
+                DebugMode.d("一覧") { "読み込み完了 $s ${items.size} 件 ${android.os.SystemClock.elapsedRealtime() - startedMs}ms" + (error?.let { " エラー: $it" } ?: "") }
             } finally {
-                loading = false
+                // 取り消された古い読み込みが、あとから「読み込み中ではない」に戻して、新しい読み込みの表示を消さないようにする
+                if (loadJob === coroutineContext[Job]) loading = false
             }
         }
     }
@@ -639,10 +672,20 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 表示設定 ----
 
     fun setSort(key: SortKey, asc: Boolean) {
-        sortKey = key
-        sortAsc = asc
-        prefs.edit().putString("sortKey", key.name).putBoolean("sortAsc", asc).apply()
-        if (screen is Screen.Dir) items = FileOps.sort(items, key, asc)
+        if (screen is Screen.Cat) {
+            DebugMode.d("設定") { "並び順(分類) $key 昇順=$asc" }
+            catSortKey = key
+            catSortAsc = asc
+            prefs.edit().putString("catSortKey", key.name).putBoolean("catSortAsc", asc).apply()
+            items = FileOps.sort(items, key, asc)
+        } else {
+            DebugMode.d("設定") { "並び順 $key 昇順=$asc" }
+            sortKey = key
+            sortAsc = asc
+            prefs.edit().putString("sortKey", key.name).putBoolean("sortAsc", asc).apply()
+            if (screen is Screen.Dir) items = FileOps.sort(items, key, asc)
+        }
+        if (results.isNotEmpty()) results = FileOps.sort(results, shownSortKey, shownSortAsc)
     }
 
     /** 一覧をグリッド(サムネイルの並び)で表示するか。全フォルダ共通。 */
@@ -653,36 +696,14 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     var nasThumbs by mutableStateOf(prefs.getBoolean("nasThumbs", true))
         private set
 
-    /** 設定に「開発者向けオプション」を出しているか。バージョンを何回か押すと出る。 */
-    var devMode by mutableStateOf(prefs.getBoolean("devMode", false))
+    /** 「デバッグモードを切っても、動作の記録(メモリなど)を続ける」のスイッチ。デバッグモード中は、これに関わらず記録する。 */
+    var perfLogOn by mutableStateOf(prefs.getBoolean("perfLogWanted", PerfLog.wanted))
         private set
-
-    fun changeDevMode(on: Boolean) {
-        devMode = on
-        prefs.edit().putBoolean("devMode", on).apply()
-    }
-
-    /** 開発者向けオプションの一番上のスイッチ。オフの間は、中の機能がすべて止まる(各スイッチの選びは残す)。 */
-    var devMaster by mutableStateOf(prefs.getBoolean("devMaster", true))
-        private set
-
-    /** 動作の記録のスイッチの選び。実際に記録するのは、これと一番上のスイッチが両方オンのとき。 */
-    var perfLogOn by mutableStateOf(prefs.getBoolean("perfLogWanted", PerfLog.enabled))
-        private set
-
-    /** 動作の記録が、いま実際に動いているか。 */
-    val perfLogActive: Boolean get() = devMaster && perfLogOn
-
-    fun changeDevMaster(on: Boolean) {
-        devMaster = on
-        prefs.edit().putBoolean("devMaster", on).apply()
-        PerfLog.setEnabled(perfLogActive)
-    }
 
     fun setPerfLog(on: Boolean) {
         perfLogOn = on
         prefs.edit().putBoolean("perfLogWanted", on).apply()
-        PerfLog.setEnabled(perfLogActive)
+        PerfLog.setEnabled(on)
     }
 
     fun toggleNasThumbs() {
@@ -714,6 +735,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleHidden() {
+        DebugMode.d("設定") { "隠しファイル表示 → ${!showHidden}" }
         showHidden = !showHidden
         prefs.edit().putBoolean("showHidden", showHidden).apply()
         reload()
@@ -741,6 +763,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun changeTheme(mode: String) {
+        DebugMode.d("設定") { "テーマ $mode" }
         themeMode = mode
         prefs.edit().putString("theme", mode).apply()
     }
@@ -793,39 +816,70 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 検索 ----
 
-    val canSearch: Boolean get() = screen is Screen.Dir
+    val canSearch: Boolean get() = screen is Screen.Dir || screen is Screen.Cat
 
     fun startSearch() {
         if (!canSearch) return
         selected = emptySet()
         searchQuery = ""
-        results = emptyList()
+        // 分類の一覧は、言葉がまだ空のうちは全部を見せる(フォルダは、言葉を入れるまで空)
+        results = if (screen is Screen.Cat) items else emptyList()
     }
 
     fun closeSearch() {
         searchJob?.cancel()
         searchQuery = null
+        searchKind = null
+        searchAge = SearchAge.ANY
+        searchSize = SearchSize.ANY
         results = emptyList()
         searching = false
     }
 
+    /** 検索の絞り込み。変えたら、いまの言葉で探し直す。 */
+    var searchKind by mutableStateOf<FileKind?>(null)
+        private set
+    var searchAge by mutableStateOf(SearchAge.ANY)
+        private set
+    var searchSize by mutableStateOf(SearchSize.ANY)
+        private set
+
+    val searchHasFilter: Boolean get() = searchKind != null || searchAge != SearchAge.ANY || searchSize != SearchSize.ANY
+
+    /** 結果が上限に届いた(=まだ続きがあるかもしれない)。 */
+    val searchTruncated: Boolean get() = results.size >= SEARCH_LIMIT
+
+    fun changeSearchKind(k: FileKind?) { searchKind = k; searchQuery?.let { setQuery(it) } }
+    fun changeSearchAge(a: SearchAge) { searchAge = a; searchQuery?.let { setQuery(it) } }
+    fun changeSearchSize(z: SearchSize) { searchSize = z; searchQuery?.let { setQuery(it) } }
+
     fun setQuery(q: String) {
+        DebugMode.d("検索") { "検索 q=\"$q\" 種類=$searchKind 更新日=$searchAge 大きさ=$searchSize" }
         searchQuery = q
         searchJob?.cancel()
+        val spec = SearchSpec.of(q, searchKind, searchAge, searchSize)
+        if (screen is Screen.Cat) {
+            // 分類の一覧は、もう読み込んである一覧の中から名前などで絞る(すぐ終わるので、待たない)
+            searching = false
+            val now = System.currentTimeMillis()
+            results = if (spec.isEmpty) items else items.filter { spec.matches(it, now) }
+            return
+        }
         val d = screen as? Screen.Dir ?: return
-        if (q.isBlank()) {
+        if (spec.isEmpty) {
             results = emptyList()
             searching = false
             return
         }
         val hidden = showHidden
         searchJob = viewModelScope.launch {
-            delay(300)
+            // 絞り込みだけを変えたときは待たずに始める(文字を打っている間だけ待つ)
+            delay(if (spec.terms.isEmpty()) 0 else 300)
             searching = true
             try {
-                results = withContext(Dispatchers.IO) {
+                val found = withContext(Dispatchers.IO) {
                     try {
-                        Transfer.search(fsOf(d.fsId), d.path, q, hidden, 500) { ensureActive() }
+                        Transfer.search(fsOf(d.fsId), d.path, spec, hidden, SEARCH_LIMIT, { ensureActive() })
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -833,8 +887,10 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                         emptyList()
                     }
                 }
+                results = FileOps.sort(found, shownSortKey, shownSortAsc)
+                DebugMode.d("検索") { "結果 ${found.size} 件" }
             } finally {
-                searching = false
+                if (searchJob === coroutineContext[Job]) searching = false
             }
         }
     }
@@ -894,7 +950,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val checked = withContext(Dispatchers.IO) {
-                    runCatching { Transfer.conflicts(fsOf(c.fsId), c.items, fsOf(d.fsId), d.path) }
+                    runLogged("FmViewModel") { Transfer.conflicts(fsOf(c.fsId), c.items, fsOf(d.fsId), d.path) }
                 }
                 // 調べられなかったときは、何も壊さない「両方残す」で進める(黙って進めず、そのことを知らせる)
                 checked.exceptionOrNull()?.let { messages.tryEmit(Txt(R.string.fm_view_model_019)) }
@@ -1016,6 +1072,17 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
             if (fs.exists(p)) throw OpException(Txt(R.string.fm_view_model_029))
             fs.mkdir(p)
             Txt(R.string.fm_view_model_030)
+        }
+    }
+
+    /** 新しいファイルを作って、すぐ編集画面で開く。 */
+    fun newFile(name: String, kind: NewFileKind) {
+        val d = screen as? Screen.Dir ?: return
+        val fs = fsOf(d.fsId)
+        var made: FileItem? = null
+        runOp(Txt(R.string.fm_view_model_028), onDone = { made?.let { viewer = request(fs, listOf(it), 0, edit = true) } }) {
+            made = NewFiles.create(fs, d.path, name, kind)
+            Txt(R.string.new_file_done)
         }
     }
 
@@ -1249,7 +1316,7 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
             val fs = fsOf(d.fsId)
             // 共有元から渡されたアクセス権は、アプリを閉じると取り消されることがある。先に全部開いておけば、開いたものは読み続けられる
             val opened = files.map { f ->
-                f to runCatching {
+                f to runLogged("FmViewModel") {
                     if (f.text != null) java.io.ByteArrayInputStream(f.text.toByteArray()) else cr.openInputStream(f.uri!!)
                 }.getOrNull()
             }
@@ -1280,7 +1347,8 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 開く・共有 ----
 
     /** アプリ内ビューアで開いているもの。files のうち index 番目を表示する(画像は左右にめくれる)。 */
-    data class ViewerRequest(val fs: Fs, val files: List<FileItem>, val index: Int)
+    /** edit: 新しく作ったファイルなど、開いてすぐ編集に入るとき。 */
+    data class ViewerRequest(val fs: Fs, val files: List<FileItem>, val index: Int, val edit: Boolean = false)
 
     var viewer by mutableStateOf<ViewerRequest?>(null)
         private set
@@ -1289,12 +1357,19 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     val listFs: Fs get() = itemFs
 
     /** NAS のファイルは、読んだ量を数える Fs に包んで渡す(ビューアが「読み込み中 ○○ / ○○」を出せる)。端末内はそのまま。 */
-    private fun request(fs: Fs, files: List<FileItem>, index: Int) =
-        ViewerRequest(if (fs.isLocal) fs else TrackedFs(fs, files), files, index)
+    private fun request(fs: Fs, files: List<FileItem>, index: Int, edit: Boolean = false) =
+        ViewerRequest(if (fs.isLocal) fs else TrackedFs(fs, files), files, index, edit)
+
+    /** 編集画面で名前が変わったファイルを、新しい名前でビューアに開き直す。 */
+    fun reopenViewer(item: FileItem) {
+        val v = viewer ?: return
+        viewer = ViewerRequest(v.fs, listOf(item), 0)
+    }
 
     /** 画像とテキストはアプリ内のビューアで、それ以外は従来どおり他のアプリで開く。 */
     fun openOrView(item: FileItem) {
         val fs = itemFs
+        DebugMode.d("ファイルを開く") { "name=${item.name} size=${item.size} kind=${item.kind} preview=${PreviewKind.of(item.name)} fs=${fs.id}" }
         when {
             // バックアップのファイルは、読み込みを始める(パスワードが要るかは、中身を見て決める)
             !item.isDir && item.name.endsWith(".filerbak", ignoreCase = true) -> backup.importFrom(fs, item)
@@ -1319,12 +1394,26 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeViewer() {
+        DebugMode.d("ビューア") { "閉じる" }
         viewer = null
+    }
+
+    /**
+     * 再生を続けたまま、再生画面に戻る(通知・左のメニューの小さなプレイヤーから)。再生が無ければ何もしない。
+     * いま同じものを再生画面で開いているなら、そのまま。
+     */
+    fun showPlayer() {
+        val r = PlaybackHolder.currentRequest() ?: return
+        val v = viewer
+        if (v != null && v.fs.id == r.fs.id && v.files[v.index].path == r.files[r.index].path) return
+        DebugMode.d("ビューア") { "再生画面へ戻る ${r.files[r.index].name}" }
+        viewer = r
     }
 
     /** fsOverride: 一覧とは別の場所(ZIP から取り出した一時ファイルなど)のファイルを開くとき。 */
     fun openItem(item: FileItem, fsOverride: Fs? = null) {
         val fs = fsOverride ?: itemFs
+        DebugMode.d("ファイルを開く") { "他のアプリで開く name=${item.name} fs=${fs.id}" }
         if (fs.isLocal) {
             openRequests.tryEmit(File(item.path))
             return
@@ -1348,8 +1437,12 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
             if (cfg != null) "\\\\${cfg.host}\\${cfg.share}" + item.path.replace('/', '\\') else item.path
         }
         val ctx = getApplication<Application>()
-        ctx.getSystemService(android.content.ClipboardManager::class.java)
-            .setPrimaryClip(android.content.ClipData.newPlainText("path", lines.joinToString("\n")))
+        // 件数がとても多いと、クリップボードに渡せる大きさ(約 1MB)を超えて例外になる
+        val copied = runLogged("FmViewModel") {
+            ctx.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("path", lines.joinToString("\n")))
+        }
+        if (copied.isFailure) { messages.tryEmit(Txt(R.string.fm_view_model_051)); return }
         messages.tryEmit(if (items.size == 1) Txt(R.string.path_copied_one) else Txt.n(R.plurals.path_copied_more, items.size, items.size))
     }
 
@@ -1449,6 +1542,8 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
         RemoteStore.save(getApplication(), remotes)
         smbCache.remove("smb:$id")?.close()
         val fsId = "smb:$id"
+        // 消した接続先のものが貼り付け待ちに残っていると、貼り付けの判定で接続先が見つからず落ちる
+        if (clip?.fsId == fsId) clip = null
         bookmarks = bookmarks.filter { it.fsId != fsId }
         homeShortcuts.filter { it.fsId == fsId }.forEach { removeHomeShortcut(it.id) }
         history = history.filter { it.fsId != fsId }
@@ -1525,6 +1620,8 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         Ops.busy = msg
+        DebugMode.d("操作") { "開始: $msg keepAlive=$keepAlive" }
+        val opStart = android.os.SystemClock.elapsedRealtime()
         Ops.progressHidden = false
         Ops.lastResult = null
         Ops.progressView = progress?.let { Ops.snapshot(it, 0L) }
@@ -1553,22 +1650,38 @@ class FmViewModel(app: Application) : AndroidViewModel(app) {
                 outcome = withContext(Dispatchers.IO) { block { ensureActive() } }
             } catch (e: CancellationException) {
                 outcome = Txt(R.string.fm_view_model_050)
+                DebugMode.d("操作") { "取り消し: $msg" }
             } catch (e: OpException) {
                 outcome = e.message ?: Txt(R.string.fm_view_model_051)
+                DebugMode.error("操作", "失敗(OpException): $msg", e)
+            } catch (e: OutOfMemoryError) {
+                // 大きなものを扱ってメモリが足りなくなった。アプリごと落とさず、失敗として知らせる
+                outcome = Txt(R.string.op_failed_reason, e.message ?: "OutOfMemoryError")
+                DebugMode.error("操作", "メモリ不足: $msg", e)
             } catch (e: Exception) {
                 outcome = Txt(R.string.op_failed_reason, e.message)
+                DebugMode.error("操作", "失敗: $msg", e)
+            } catch (e: Error) {
+                // 壊れたファイルでの深すぎる再帰(StackOverflowError)など。アプリごと落とさず、失敗として知らせる
+                outcome = Txt(R.string.op_failed_reason, e.javaClass.simpleName)
+                DebugMode.error("操作", "失敗(Error): $msg", e)
             } finally {
+                DebugMode.d("操作") { "終了: $msg 結果=${outcome ?: "(なし)"} ${android.os.SystemClock.elapsedRealtime() - opStart}ms" }
                 ticker?.cancel()
                 outcome?.let { announce(it) }
                 Ops.lastResult = outcome
                 Ops.progressView = null
                 Ops.progressHidden = false
-                onDone()
-                selected = emptySet()
-                reload()
-                refreshVolumes()
-                Ops.busy = null
-                Ops.runIdleHooks()
+                try {
+                    onDone()
+                    selected = emptySet()
+                    reload()
+                    refreshVolumes()
+                } finally {
+                    // 後片付けで例外が出ても、「実行中」のまま残さない(残ると、以後ずっと操作できなくなる)
+                    Ops.busy = null
+                    Ops.runIdleHooks()
+                }
             }
         }
     }

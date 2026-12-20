@@ -227,12 +227,13 @@ class DxfTest {
     }
 
     @Test
-    fun binaryDxfIsRefusedClearly() {
+    fun emptyBinaryDxfIsAnErrorNotACrash() {
+        // 目印だけで中身が無いバイナリ形式は、図形が無いという案内(例外)にする。バイナリ形式そのものは読める(CadStyleTest)
         try {
             Dxf.parse("AutoCAD Binary DXF\r\n\u001a\u0000".toByteArray(Charsets.ISO_8859_1))
             fail()
         } catch (e: OpException) {
-            assertTrue(e.message!!.contains("バイナリ"))
+            assertTrue(e.message!!.isNotEmpty())
         }
     }
 

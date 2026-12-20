@@ -99,7 +99,7 @@ object Epub {
         }
         if (toc.isEmpty()) {
             val ncx = spineNode?.a("toc")?.let { items[it] } ?: items.values.firstOrNull { it.mime == "application/x-dtbncx+xml" }
-            if (ncx != null) read(ncx.path)?.let { b -> toc = runCatching { parseNcx(tree(b), dirOf(ncx.path), spineIndex) }.getOrDefault(emptyList()) }
+            if (ncx != null) read(ncx.path)?.let { b -> toc = runLogged("Epub") { parseNcx(tree(b), dirOf(ncx.path), spineIndex) }.getOrDefault(emptyList()) }
         }
         val rtl = spineNode?.a("page-progression-direction") == "rtl"
         return EpubBook(

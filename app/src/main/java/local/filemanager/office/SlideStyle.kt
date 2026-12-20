@@ -27,15 +27,34 @@ internal class XNode(val name: String, val attrs: Map<String, String>) {
 }
 
 internal object XmlTree {
+    /** 入れ子の深さの上限。ふつうの文書は数十段。これを超えるのは壊れているか細工(木をたどる再帰が、スタックあふれで落ちるのを防ぐ) */
+    private const val MAX_DEPTH = 300
+
+    private class TooDeep : RuntimeException()
+
     /** mixed が true のときは、文字も「#text」という子として、元の順に残す(ODF の本文のように、文字と要素が混ざるもの用)。 */
     fun parse(bytes: ByteArray, mixed: Boolean = false): XNode {
         val root = XNode("#root", emptyMap())
         val stack = ArrayList<XNode>()
         stack.add(root)
+        try {
+            parseInto(bytes, mixed, stack)
+        } catch (e: TooDeep) {
+            throw OpException(Txt(R.string.slide_style_002))
+        } catch (e: org.xml.sax.SAXException) {
+            // 解析器によっては、ハンドラの例外を包んで返す
+            if (e.cause is TooDeep || e.exception is TooDeep) throw OpException(Txt(R.string.slide_style_002))
+            throw e
+        }
+        return root.kids.firstOrNull() ?: throw OpException(Txt(R.string.slide_style_001))
+    }
+
+    private fun parseInto(bytes: ByteArray, mixed: Boolean, stack: ArrayList<XNode>) {
         OfficeXml.parse(
             bytes,
             object : DefaultHandler() {
                 override fun startElement(uri: String?, localName: String?, qName: String, a: Attributes) {
+                    if (stack.size > MAX_DEPTH) throw TooDeep()
                     val m = HashMap<String, String>()
                     for (i in 0 until a.length) m[a.getQName(i)] = a.getValue(i)
                     val n = XNode(qName.substringAfter(':'), m)
@@ -58,7 +77,6 @@ internal object XmlTree {
                 }
             },
         )
-        return root.kids.firstOrNull() ?: throw OpException(Txt(R.string.slide_style_001))
     }
 }
 

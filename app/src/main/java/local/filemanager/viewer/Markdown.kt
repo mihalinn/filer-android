@@ -24,17 +24,83 @@ data class Run(
 
 /** Markdown の簡易解析(見出し・箇条書き・コード・引用・表・区切り線、太字・斜体・コード・リンク)。Android に依存しない。 */
 object Markdown {
-    private val heading = Regex("""^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$""")
-    private val rule = Regex("""^ {0,3}([-*_])(\s*\1){2,}\s*$""")
     private val item = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$""")
-    private val tableSep = Regex("""^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$""")
     private val setext1 = Regex("""^ {0,3}=+\s*$""")
     private val setext2 = Regex("""^ {0,3}-+\s*$""")
     private val fence = Regex("""^\s*(```+|~~~+)\s*(\S*).*$""")
     private val task = Regex("""^\[( |x|X)]\s+(.*)$""", RegexOption.DOT_MATCHES_ALL)
 
+    // 見出し・区切り線・表の区切りは、正規表現ではなく文字を順に見て判定する(長い 1 行で、正規表現が固まったり、スタックあふれで落ちたりするため)
+    private fun isWs(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+
+    /** 「# 見出し」。行頭の空白は 3 つまで、# は 1〜6 個、そのあとに空白。終わりの # は(手前が空白のときだけ)飾りとして除く。 */
+    internal fun headingOf(line: String): Pair<Int, String>? {
+        var i = 0
+        while (i < line.length && line[i] == ' ') i++
+        if (i > 3) return null
+        var h = 0
+        while (i + h < line.length && line[i + h] == '#') h++
+        if (h !in 1..6) return null
+        val j = i + h
+        if (j >= line.length || !isWs(line[j])) return null
+        var a = j
+        while (a < line.length && isWs(line[a])) a++
+        var b = line.length
+        while (b > a && isWs(line[b - 1])) b--
+        var e = b
+        while (e > a && line[e - 1] == '#') e--
+        if (e < b && (e == a || isWs(line[e - 1]))) {
+            b = e
+            while (b > a && isWs(line[b - 1])) b--
+        }
+        return h to line.substring(a, b)
+    }
+
+    /** 「---」「***」「___」(間に空白があってもよい)が 3 つ以上。 */
+    internal fun isRule(line: String): Boolean {
+        var i = 0
+        while (i < line.length && line[i] == ' ') i++
+        if (i > 3 || i >= line.length) return false
+        val c = line[i]
+        if (c != '-' && c != '*' && c != '_') return false
+        var n = 0
+        for (k in i until line.length) {
+            val ch = line[k]
+            if (ch == c) n++ else if (!isWs(ch)) return false
+        }
+        return n >= 3
+    }
+
+    /** 表の見出しの下の区切り行(| --- | :---: |)。 */
+    internal fun isTableSep(line: String): Boolean {
+        var a = 0
+        var b = line.length
+        while (a < b && isWs(line[a])) a++
+        while (b > a && isWs(line[b - 1])) b--
+        if (a < b && line[a] == '|') a++
+        if (b > a && line[b - 1] == '|') b--
+        if (a >= b) return false
+        var cellStart = a
+        var any = false
+        for (k in a..b) {
+            if (k < b && line[k] != '|') continue
+            // cellStart 〜 k が 1 つのセル: 空白、:?、- が 1 つ以上、:?、空白
+            var x = cellStart
+            var y = k
+            while (x < y && isWs(line[x])) x++
+            while (y > x && isWs(line[y - 1])) y--
+            if (x < y && line[x] == ':') x++
+            if (y > x && line[y - 1] == ':') y--
+            if (x >= y) return false
+            for (m in x until y) if (line[m] != '-') return false
+            any = true
+            cellStart = k + 1
+        }
+        return any
+    }
+
     fun parse(text: String): List<MdBlock> {
-        val lines = text.removePrefix("﻿").split('\n').map { it.trimEnd('\r') }
+        val lines = text.removePrefix("\uFEFF").split('\n').map { it.trimEnd('\r') }
         val out = ArrayList<MdBlock>()
         val para = ArrayList<String>()
         var i = 0
@@ -88,20 +154,20 @@ object Markdown {
                 i++
                 continue
             }
-            val hm = heading.matchEntire(line)
+            val hm = headingOf(line)
             if (hm != null) {
                 flush()
-                out.add(MdBlock.Heading(hm.groupValues[1].length, hm.groupValues[2]))
+                out.add(MdBlock.Heading(hm.first, hm.second))
                 i++
                 continue
             }
-            if (rule.matches(line)) {
+            if (isRule(line)) {
                 flush()
                 out.add(MdBlock.Rule)
                 i++
                 continue
             }
-            if (line.contains('|') && i + 1 < lines.size && tableSep.matches(lines[i + 1]) && lines[i + 1].contains('-')) {
+            if (line.contains('|') && i + 1 < lines.size && isTableSep(lines[i + 1]) && lines[i + 1].contains('-')) {
                 flush()
                 val header = cells(line)
                 val rows = ArrayList<List<String>>()

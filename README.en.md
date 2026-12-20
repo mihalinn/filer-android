@@ -10,13 +10,14 @@ An ad-free file manager for Android. It handles files on your device and on a NA
 
 ## Features
 
-- **File operations**: list, search, sort, copy, move, rename, delete (with a Trash), ZIP compress and extract, storage analysis
+- **File operations**: list, search (filter by type, date and size; ignores kana and full/half-width differences), sort, copy, move, rename, delete (with a Trash), ZIP compress and extract, storage analysis, create new folders and files. Search and sort also work in the Home categories (images, audio, video and so on)
 - **NAS (SMB)**: save connections and use them just like folders on your device. Copy and move keep running even if you close the app. A file on the NAS can be saved straight to the device's Download folder with “Download”
 - **With other apps**: when another app asks you to choose a file, you can pick it in Filer
 - **Preview**: open a file and it is shown right away
   - Text, Markdown, CSV, JSON, XML, HTML, EPUB, comics (cbz and others)
-  - Images (including HEIC and SVG) and PDF
-  - Video, audio and MIDI (ExoPlayer and FFmpeg). Video and audio keep playing with the screen off, and you can control them from the notification
+  - Images (including HEIC and SVG) and PDF (password-protected ones too)
+  - Maps (PMTiles, MBTiles) and tracks or shapes (GPX, KML, KMZ, GeoJSON, TCX), with an elevation chart and distance
+  - Video, audio and MIDI (ExoPlayer and FFmpeg). Video and audio keep playing with the screen off, or while you go back to the list, and you can control them from the notification and the left menu
   - Word, Excel, PowerPoint (including old formats), ODF and RTF
   - Drawings (DXF, JW_CAD, draw.io) and 3D models (STL, OBJ, PLY, OFF, 3MF, and MMD PMX). 3D files get a shape thumbnail in the list
   - 3D printer G-code (including sliced 3MF) can be viewed in 3D layer by layer, with playback. Print time and filament amount are shown too
@@ -24,9 +25,10 @@ An ad-free file manager for Android. It handles files on your device and on a NA
   - Tables such as CSV and Excel can be pinched to zoom and moved smoothly in any direction, including diagonally
   - Archives (zip, 7z, tar family, rar, lzh), APK, and bundles such as .xapk (install)
   - iPhone formats (plist, pkpass, iWork, ipa), SQLite, fonts and contacts (vCard)
-- **Editing**: edit text files (find and replace, choice of text encoding and line endings). CSV and TSV can be edited like a spreadsheet by selecting cells
+- **Editing**: edit text files (find and replace, choice of text encoding and line endings). CSV and TSV can be edited like a spreadsheet by selecting cells. “Save as” is available too
 - **Appearance**: reorderable Home screen, light and dark colors, theme colors (indigo, teal, wine red), number of grid columns, time in the list
 - **Settings backup**: export your settings, bookmarks and NAS connections to a file in a custom format (.filerbak) and restore them later. If you set a password the file is strongly encrypted (scrypt + AES-256-GCM); without one it still gets simple encryption only. You can save it anywhere: device, NAS or cloud
+- **Debug mode**: turn it on in Settings to record actions and errors and read them full-screen from a small round button (handy for bug reports). Nothing is recorded while it is off
 - **Languages**: English and Japanese. By default the app follows the device language, and you can choose the language inside the app under Settings → Appearance and language. Other languages are welcome (see “Adding a translation” below)
 - **App updates**: check GitHub for a new version and update from inside the app
 

@@ -370,20 +370,28 @@ class DocNumbering private constructor(
             "lowerRoman" -> roman(n).lowercase()
             "upperLetter" -> letter(n).uppercase()
             "lowerLetter" -> letter(n)
-            "japaneseCounting", "ideographDigital", "chineseCounting", "japaneseDigitalTenThousand" -> if (n in 0..10) kanji[n] else n.toString()
+            "japaneseCounting", "chineseCounting", "taiwaneseCounting", "koreanCounting" -> kanjiCount(n)
+            // ideographDigital は、数字を 1 桁ずつ漢数字にする(12 は「一二」)
+            "ideographDigital", "japaneseDigitalTenThousand" -> n.toString().map { kanji[it - '0'] }.joinToString("")
+            "decimalFullWidth", "decimalFullWidth2" -> n.toString().map { (it.code + 0xFEE0).toChar() }.joinToString("")
+            "ideographTraditional" -> "甲乙丙丁戊己庚辛壬癸".let { if (n in 1..10) it[n - 1].toString() else n.toString() }
             "decimalEnclosedCircle", "decimalEnclosedCircleChinese" -> if (n in 1..20) (0x2460 + n - 1).toChar().toString() else "($n)"
             else -> n.toString()
         }
 
+        /** Word の英字の番号は、a〜z のあと aa・bb・cc(同じ文字を重ねる)と続く。 */
         private fun letter(n: Int): String {
-            var x = n
-            val sb = StringBuilder()
-            while (x > 0) {
-                x--
-                sb.append('a' + x % 26)
-                x /= 26
-            }
-            return sb.reverse().toString()
+            if (n < 1) return n.toString()
+            return ('a' + (n - 1) % 26).toString().repeat((n - 1) / 26 + 1)
+        }
+
+        /** 1〜99 の漢数字(十・十一・二十・二十一)。それ以上は算用数字のまま。 */
+        private fun kanjiCount(n: Int): String = when {
+            n in 0..9 -> kanji[n]
+            n == 10 -> "十"
+            n in 11..19 -> "十" + kanji[n - 10]
+            n in 20..99 -> kanji[n / 10] + "十" + (if (n % 10 == 0) "" else kanji[n % 10])
+            else -> n.toString()
         }
 
         private fun roman(n: Int): String {

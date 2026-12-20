@@ -38,32 +38,55 @@ class MainActivity : ComponentActivity() {
         // 落ちたときに、原因(スタックトレース)を次の起動で見られるよう記録する
         CrashLog.install(this)
         PerfLog.start(this)
+        DebugMode.start(this)
         BgTasks.attach(this)
         // 上部バーは常に濃い色なので、ステータスバーの文字は常に白にする
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         val actions = Actions(openFile = ::openFile, share = ::share, openUrl = ::openUrl, requestNotifications = ::requestNotificationsNow, pickDone = ::finishPick, pickFolderDone = ::finishPickFolder)
         // 画面の回転などで作り直されたときは、同じ共有を二重に受け取らない
         if (savedInstanceState == null) {
+            DebugEvents.intent("起動", intent)
             handleSharedIntent(intent)
             handleInstallIntent(intent)
             handlePickIntent(intent)
+            handlePlayerIntent(intent)
         }
         setContent {
             FmTheme(vm.themeMode, vm.themeColor) {
                 AppRoot(vm, hasAccess, onRequestAccess = ::requestAccess, actions = actions)
+                DebugOverlay()
+                LogViewerOverlay(vm)
             }
         }
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        DebugEvents.touch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    // 画面が受け取らなかったキー(戻るなど)を記録する。dispatchKeyEvent は Android の部品の中だけで使う決まりの口なので、使わない
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        DebugEvents.key(event)
+        return super.onKeyDown(keyCode, event)
+    }
+
     // 通知の許可。断られても、コピーなどは動く(進み具合が通知に出ないだけ)
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { DebugMode.log("許可", "通知の許可の結果 許可=$it") }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        DebugEvents.intent("新しい Intent", intent)
         handleSharedIntent(intent)
         handleInstallIntent(intent)
         handlePickIntent(intent)
+        handlePlayerIntent(intent)
+    }
+
+    /** 再生中の通知を押して開かれたら、再生画面に戻す。 */
+    private fun handlePlayerIntent(i: Intent?) {
+        if (i?.action == PlaybackHolder.ACTION_SHOW_PLAYER) vm.showPlayer()
     }
 
     /**
@@ -74,16 +97,16 @@ class MainActivity : ComponentActivity() {
     private fun handlePickIntent(i: Intent?) {
         when (i?.action) {
             Intent.ACTION_GET_CONTENT -> {
-                val types = runCatching { i.getStringArrayExtra(Intent.EXTRA_MIME_TYPES) }.getOrNull()
-                val start = PickRequest.safeDir(runCatching { i.getStringExtra(EXTRA_START_DIR) }.getOrNull())
+                val types = runLogged("MainActivity") { i.getStringArrayExtra(Intent.EXTRA_MIME_TYPES) }.getOrNull()
+                val start = PickRequest.safeDir(runLogged("MainActivity") { i.getStringExtra(EXTRA_START_DIR) }.getOrNull())
                 vm.startPick(PickRequest.of(i.type, types, i.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)), start)
             }
             ACTION_PICK_FOLDER -> {
-                val start = PickRequest.safeDir(runCatching { i.getStringExtra(EXTRA_START_DIR) }.getOrNull())
+                val start = PickRequest.safeDir(runLogged("MainActivity") { i.getStringExtra(EXTRA_START_DIR) }.getOrNull())
                 vm.startPick(PickRequest.forFolder(), start)
             }
             ACTION_OPEN_FOLDER -> {
-                val path = PickRequest.safeDir(runCatching { i.getStringExtra(EXTRA_PATH) }.getOrNull())
+                val path = PickRequest.safeDir(runLogged("MainActivity") { i.getStringExtra(EXTRA_PATH) }.getOrNull())
                 if (path != null) vm.openFolderFromOutside(path)
                 else Toast.makeText(this, Txt(R.string.open_folder_missing), Toast.LENGTH_SHORT).show()
             }
@@ -160,7 +183,7 @@ class MainActivity : ComponentActivity() {
     private fun describe(uri: Uri): IncomingFile {
         var name: String? = null
         var size = -1L
-        runCatching {
+        runLogged("MainActivity") {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) }
@@ -183,7 +206,8 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        PerfLog.event("メモリの警告(レベル $level)")
+        // デバッグモード中は DebugEvents が記録する(同じ行が重ならないように)
+        if (!DebugMode.enabled) PerfLog.event("メモリの警告(レベル $level)")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             trimImageCaches()
             clearPdfBitmaps()
@@ -192,10 +216,22 @@ class MainActivity : ComponentActivity() {
 
     /** 画面が見えていて、動作の記録がオンのときだけ、描画時間の計測を付ける(オフなら負荷をかけない)。 */
     private fun syncFrameListener() {
-        runCatching { window.removeOnFrameMetricsAvailableListener(frameListener) }
+        removeFrameListener()
         if (Ops.appVisible && PerfLog.enabled) {
-            runCatching { window.addOnFrameMetricsAvailableListener(frameListener, android.os.Handler(frameThread.looper)) }
+            runLogged("MainActivity") {
+                window.addOnFrameMetricsAvailableListener(frameListener, android.os.Handler(frameThread.looper))
+                frameListening = true
+            }
         }
+    }
+
+    /** 付けていないものを外すと IllegalArgumentException になる(実機の記録で、起動のたびに出ていた)ので、付けているときだけ外す。 */
+    private var frameListening = false
+
+    private fun removeFrameListener() {
+        if (!frameListening) return
+        frameListening = false
+        runLogged("MainActivity") { window.removeOnFrameMetricsAvailableListener(frameListener) }
     }
 
     override fun onDestroy() {
@@ -214,7 +250,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         Ops.appVisible = false
-        runCatching { window.removeOnFrameMetricsAvailableListener(frameListener) }
+        removeFrameListener()
         stoppedAt = android.os.SystemClock.elapsedRealtime()
         super.onStop()
     }
@@ -224,7 +260,8 @@ class MainActivity : ComponentActivity() {
         // 設定画面から戻ったとき・USB 等を抜き差ししたときに状態を取り直す
         hasAccess = Environment.isExternalStorageManager()
         if (hasAccess) {
-            vm.refreshVolumes()
+            // 空き容量の問い合わせ(抜き差し中の SD カードなどで止まりうる)は、画面のスレッドでは行わない
+            vm.refreshVolumesInBackground()
             vm.reload()
             askNotificationPermissionOnce()
         }

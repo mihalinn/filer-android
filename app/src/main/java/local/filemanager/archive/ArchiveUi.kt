@@ -73,16 +73,19 @@ internal val rowDim: Color get() = Pv.dim
 private sealed interface ZipLoad {
     data object Busy : ZipLoad
     data class Ok(val handle: ArchiveHandle) : ZipLoad
-    data class Fail(val message: String) : ZipLoad
+    data class Fail(override val message: String) : ZipLoad, LoadFailure
 }
 
 private fun openZip(ctx: Context, fs: Fs, item: FileItem): ZipLoad = try {
     ZipLoad.Ok(ArchiveOpener.open(fs, item, ctx.cacheDir))
 } catch (e: OpException) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     ZipLoad.Fail(e.message ?: Txt(R.string.archive_ui_001))
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     ZipLoad.Fail(e.message ?: Txt(R.string.archive_ui_002))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     ZipLoad.Fail(Txt(R.string.archive_ui_003))
 }
 
@@ -97,7 +100,25 @@ private fun extractEntry(ctx: Context, zip: FileItem, reader: ArchiveSource, e: 
     val out = File(dir, FileOps.safeFileName(ZipTree.clean(e.name).substringAfterLast('/')))
     if (!(out.exists() && out.length() == e.size)) {
         val tmp = File(dir, out.name + ".part")
-        reader.open(e).use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+        try {
+            reader.open(e).use { i ->
+                tmp.outputStream().use { o ->
+                    // 大きさが書かれていない書庫(.gz など)や、書かれた大きさを偽る圧縮爆弾でも、端末の空きを使い切らないよう、上限で止める
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = i.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > ZIP_OPEN_LIMIT) throw OpException(Txt(R.string.archive_ui_005, ZIP_OPEN_LIMIT / 1024 / 1024))
+                        o.write(buf, 0, n)
+                    }
+                }
+            }
+        } catch (ex: Throwable) {
+            tmp.delete()
+            throw ex
+        }
         out.delete()
         if (!tmp.renameTo(out)) throw IOException(Txt(R.string.archive_ui_006))
     }
@@ -113,7 +134,7 @@ private fun extractEntry(ctx: Context, zip: FileItem, reader: ArchiveSource, e: 
  */
 private fun extractPmxTextures(reader: ArchiveSource, pmxEntry: ZipReader.Entry, pmx: File) {
     if (pmx.length() > Pmx.MAX_BYTES) return
-    val names = runCatching { Pmx.textureNames(pmx.readBytes()) }.getOrNull() ?: return
+    val names = runLogged("ArchiveUi") { Pmx.textureNames(pmx.readBytes()) }.getOrNull() ?: return
     val pmxName = ZipTree.clean(pmxEntry.name)
     val prefix = pmxName.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
     val byName = HashMap<String, ZipReader.Entry>()
@@ -144,9 +165,9 @@ private fun extractPmxTextures(reader: ArchiveSource, pmxEntry: ZipReader.Entry,
     // 同じ名前の .emd → 材質ごとの .fx → 影の画像
     val emdRel = pmxName.substringAfterLast('/').substringBeforeLast('.') + ".emd"
     val emdFile = extractRel(emdRel) ?: return
-    val emd = runCatching { emdFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
+    val emd = runLogged("ArchiveUi") { emdFile.readText(Charsets.UTF_8) }.getOrNull() ?: return
     val shadows = MmdFx.shadowTextures(emd) { fx ->
-        extractRel(fx)?.takeIf { it.length() <= 1024 * 1024 }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+        extractRel(fx)?.takeIf { it.length() <= 1024 * 1024 }?.let { runLogged("ArchiveUi") { it.readText(Charsets.UTF_8) }.getOrNull() }
     }
     for (rel in shadows.values.toSet()) extractRel(rel)
 }
@@ -164,7 +185,7 @@ internal fun viewableInApp(item: FileItem): Boolean =
 internal fun ZipPane(vm: FmViewModel, fs: Fs, item: FileItem, onOpenInner: (FmViewModel.ViewerRequest) -> Unit) {
     val ctx = LocalContext.current
     val load = produceState<ZipLoad>(ZipLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { openZip(ctx, fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("アーカイブを開く") { openZip(ctx, fs, item) } }
     }.value
     when (load) {
         ZipLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }
@@ -194,7 +215,7 @@ private fun ZipList(vm: FmViewModel, ctx: Context, item: FileItem, reader: Archi
         val e = row.entry ?: return
         scope.launch {
             busy = row.name
-            val r = runCatching {
+            val r = runLogged("ArchiveUi") {
                 withContext(Dispatchers.IO) {
                     extractEntry(ctx, item, reader, e).also { f ->
                         if (FileOps.extensionOf(f.name) == "pmx") extractPmxTextures(reader, e, f)

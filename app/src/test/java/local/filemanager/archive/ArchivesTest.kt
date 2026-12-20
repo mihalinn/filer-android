@@ -418,3 +418,80 @@ class RarTest {
         }
     }
 }
+
+class ArchiveSequentialTest {
+    private val files = (1..40).map { "d/f$it.bin" to ByteArray(10_000 + it) { b -> (b * it).toByte() } }
+
+    @Test
+    fun tarは順に読み進めても_頭から読み直しても同じ中身() {
+        open(write("seq.tar.gz", gz(tarBytes(files)))).use { h ->
+            val seq = h.source.sequentialOpener()
+            for ((i, e) in h.source.entries.withIndex()) {
+                assertArrayEquals(files[i].second, seq(e).use { it.readBytes() })
+            }
+            // 後戻りしても読める
+            assertArrayEquals(files[3].second, seq(h.source.entries[3]).use { it.readBytes() })
+            // 読み飛ばしても読める
+            assertArrayEquals(files[20].second, seq(h.source.entries[20]).use { it.readBytes() })
+            assertArrayEquals(files[39].second, seq(h.source.entries[39]).use { it.readBytes() })
+        }
+    }
+
+    @Test
+    fun tar以外でも_順に取り出す口はふつうに使える() {
+        val bytes = ByteArrayOutputStream().also { bo ->
+            java.util.zip.ZipOutputStream(bo).use { z -> for ((n, d) in files.take(3)) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(d); z.closeEntry() } }
+        }.toByteArray()
+        open(write("seq.zip", bytes)).use { h ->
+            val seq = h.source.sequentialOpener()
+            for ((i, e) in h.source.entries.withIndex()) assertArrayEquals(files[i].second, seq(e).use { it.readBytes() })
+        }
+    }
+}
+
+private class BombSource(val data: ByteArray) : RandomSource {
+    override val size = data.size.toLong()
+    override fun readAt(pos: Long, buf: ByteArray, off: Int, len: Int): Int {
+        if (pos >= data.size) return -1
+        val n = minOf(len.toLong(), data.size - pos).toInt()
+        System.arraycopy(data, pos.toInt(), buf, off, n)
+        return n
+    }
+
+    override fun close() {}
+}
+
+class ZipBombTest {
+    @Test
+    fun 書かれた大きさより多く展開される細工は止める() {
+        val bo = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bo).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("bomb.bin"))
+            z.write(ByteArray(8 * 1024 * 1024)) // 0 の 8MB は小さく圧縮される
+            z.closeEntry()
+        }
+        val d = bo.toByteArray()
+        // 目次に書かれた展開後の大きさを、わざと 1000 バイトに書き換える
+        var cd = -1
+        for (i in d.size - 4 downTo 0) if (d[i] == 0x50.toByte() && d[i + 1] == 0x4b.toByte() && d[i + 2] == 1.toByte() && d[i + 3] == 2.toByte()) { cd = i; break }
+        assertTrue(cd > 0)
+        d[cd + 24] = 0xE8.toByte(); d[cd + 25] = 0x03; d[cd + 26] = 0; d[cd + 27] = 0
+        val r = ZipReader(BombSource(d))
+        assertEquals(1000L, r.entries[0].size)
+        try {
+            r.open(r.entries[0]).use { it.readBytes() }
+            fail("止まらなかった")
+        } catch (e: java.io.IOException) {
+            // 想定どおり
+        }
+    }
+
+    @Test
+    fun ふつうのZIPは影響を受けない() {
+        val data = ByteArray(3_000_000) { (it % 251).toByte() }
+        val bo = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bo).use { z -> z.putNextEntry(java.util.zip.ZipEntry("ok.bin")); z.write(data); z.closeEntry() }
+        val r = ZipReader(BombSource(bo.toByteArray()))
+        assertArrayEquals(data, r.open(r.entries[0]).use { it.readBytes() })
+    }
+}

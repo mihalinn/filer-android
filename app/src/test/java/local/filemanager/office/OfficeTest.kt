@@ -57,7 +57,7 @@ class XlsxTest {
         assertEquals(listOf("りんご", "3", "2026/10/24", "TRUE"), s.rows[1])
         assertTrue(s.rows[2].isEmpty()) // 飛ばされた行は空
         assertEquals("0.3", s.rows[3][0]) // 有効数字 15 桁
-        assertEquals("2026/10/24 12:00", s.rows[3][1]) // 独自の日付の書式
+        assertEquals("2026/10/24", s.rows[3][1]) // 独自の日付の書式「yyyy/m/d」。時刻の端数は書式に無いので出さない(Excel と同じ)
         assertEquals("結果", s.rows[3][2])
         assertEquals("#DIV/0!", s.rows[3][3])
         assertEquals("1.50", s.rows[5][0]) // 書式「0.00」
@@ -274,6 +274,16 @@ class DocxTest {
         assertEquals("c", DocNumbering.format(3, "lowerLetter"))
         assertEquals("AA", DocNumbering.format(27, "upperLetter"))
         assertEquals("三", DocNumbering.format(3, "japaneseCounting"))
+        // Word の英字は、z のあと aa・bb・cc と同じ文字を重ねる
+        assertEquals("BB", DocNumbering.format(28, "upperLetter"))
+        assertEquals("zz", DocNumbering.format(52, "lowerLetter"))
+        assertEquals("aaa", DocNumbering.format(53, "lowerLetter"))
+        assertEquals("十一", DocNumbering.format(11, "japaneseCounting"))
+        assertEquals("二十", DocNumbering.format(20, "japaneseCounting"))
+        assertEquals("二十三", DocNumbering.format(23, "japaneseCounting"))
+        assertEquals("一二", DocNumbering.format(12, "ideographDigital"))
+        assertEquals("１２", DocNumbering.format(12, "decimalFullWidth"))
+        assertEquals("丙", DocNumbering.format(3, "ideographTraditional"))
         assertEquals("③", DocNumbering.format(3, "decimalEnclosedCircle"))
         assertEquals("05", DocNumbering.format(5, "decimalZero"))
         assertEquals("•", DocNumbering.bulletChar("\uF0B7"))

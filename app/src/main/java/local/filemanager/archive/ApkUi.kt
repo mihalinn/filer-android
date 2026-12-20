@@ -69,7 +69,7 @@ private class ApkDetail(
 private sealed interface ApkLoad {
     data object Busy : ApkLoad
     data class Ok(val d: ApkDetail) : ApkLoad
-    data class Fail(val message: String) : ApkLoad
+    data class Fail(override val message: String) : ApkLoad, LoadFailure
 }
 
 private const val APK_REMOTE_LIMIT = 300L * 1024 * 1024
@@ -140,10 +140,11 @@ private fun loadApk(ctx: Context, fs: Fs, item: FileItem, task: BgTask): ApkLoad
                 label = ai.loadLabel(pm).toString(), pkg = pi.packageName, versionName = pi.versionName ?: "", versionCode = pi.longVersionCode,
                 minSdk = ai.minSdkVersion, targetSdk = ai.targetSdkVersion, compileSdk = if (Build.VERSION.SDK_INT >= 31) ai.compileSdkVersion else 0,
                 perms = perms, signers = signersOf(pi),
-                icon = runCatching { ai.loadIcon(pm).toBitmap(192, 192) }.getOrNull(), installed = installed,
+                icon = runLogged("ApkUi") { ai.loadIcon(pm).toBitmap(192, 192) }.getOrNull(), installed = installed,
             ),
         )
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         ApkLoad.Fail(Txt(R.string.apk_ui_005, e.message ?: e.javaClass.simpleName))
     }
 }
@@ -154,10 +155,10 @@ internal fun ApkPane(fs: Fs, item: FileItem, onInstall: () -> Unit) {
     val ctx = LocalContext.current
     val task = rememberBgTask(item.path, Txt(R.string.apk_ui_006, item.name), Txt(R.string.apk_ui_007, item.name), Txt(R.string.apk_ui_008, item.name))
     val load = produceState<ApkLoad>(ApkLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadApk(ctx, fs, item, task) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("APK の解析") { loadApk(ctx, fs, item, task) } }
     }.value
     when (load) {
-        ApkLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal)
+        ApkLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal, item.path)
         is ApkLoad.Fail -> Box(Modifier.fillMaxSize()) {
             Text(load.message, color = Pv.text, modifier = Modifier.align(Alignment.Center).padding(32.dp))
         }

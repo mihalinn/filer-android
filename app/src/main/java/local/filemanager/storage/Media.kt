@@ -43,7 +43,8 @@ object Media {
                 out.add(FileItem(path, f.name, false, c.getLong(1), c.getLong(2) * 1000))
             }
         }
-        return out
+        // 索引に同じ場所が 2 つ載っていることがある。一覧は場所をキーにするので、重なると画面が落ちる
+        return out.distinctBy { it.path }
     }
 
     /** 件数と合計サイズ。 */

@@ -66,7 +66,7 @@
     <string name="screens_001">すべてのファイルへのアクセスが必要です</string>
     <string name="screens_002">ファイルを表示・操作するため、設定で「ファイルへのアクセスを許可」をオンにしてください</string>
     <string name="screens_003">設定を開く</string>
-    <string name="screens_004">前回、アプリが異常終了しました。原因の記録は、「設定」の「不具合と要望」で確認できます</string>
+    <string name="screens_004">前回、アプリが異常終了しました。原因の記録は、デバッグモードをオンにした「設定」の「ログとデバッグ」で確認できます</string>
     <string name="screens_005">新しいフォルダ</string>
     <plurals name="selection_count"><item quantity="other">%1$d件を選択</item></plurals>
     <plurals name="selection_total"><item quantity="other">全%1$d件</item></plurals>
@@ -265,7 +265,7 @@
     <string name="dialogs_059">キャンセル</string>
 
     <!-- browser/ListUi.kt -->
-    <string name="list_ui_001">ファイル名の一部を入力してください</string>
+    <string name="list_ui_001">ファイル名の一部を入力するか、上の絞り込みを選んでください。空白で区切ると、全部入ったものを探します</string>
     <string name="list_ui_002">検索中…</string>
     <string name="list_ui_003">見つかりませんでした</string>
     <string name="list_ui_004">読み込み中…</string>
@@ -464,7 +464,7 @@
     <string name="about_ui_012">Activity、Core、Lifecycle、ExifInterface を含みます。画面のアイコンは Material Icons(Google)です。</string>
     <string name="about_ui_013">Kotlin 標準ライブラリ 1.9.22・kotlinx.coroutines 1.7.1</string>
     <string name="about_ui_014">JetBrains annotations(Apache 2.0)を含みます</string>
-    <string name="about_ui_015">Guava 33.3.1(Android 用)</string>
+    <string name="about_ui_015">Guava 33.5.0(Android 用)</string>
     <string name="about_ui_016">Media3 が使っています。failureaccess 1.0.2・listenablefuture 1.0・Error Prone annotations 2.38.0(いずれも Apache 2.0)を含みます。</string>
     <string name="about_ui_017">smbj 0.13.0(NAS への接続)</string>
     <string name="about_ui_018">同じ作者の asn-one 0.6.0(Apache 2.0)も使っています</string>
@@ -892,7 +892,25 @@
     <!-- viewer/PdfUi.kt -->
     <string name="pdf_ui_001">大きすぎて表示できません(%1$s MB まで)。メニューの「他のアプリで開く」を使ってください</string>
     <string name="pdf_ui_002">一時ファイルを作れません</string>
-    <string name="pdf_ui_003">パスワード付きのPDFは表示できません。メニューの「他のアプリで開く」を使ってください</string>
+    <string name="pdf_ui_003">パスワードを入れないと表示できません。入れ直すか、メニューの「他のアプリで開く」を使ってください</string>
+    <string name="pdf_pw_title">パスワードが必要です</string>
+    <string name="pdf_pw_label">パスワード</string>
+    <string name="pdf_pw_toggle">表示の切り替え</string>
+    <string name="pdf_pw_wrong">パスワードが違います</string>
+    <string name="pdf_pw_saved_failed">保存してあったパスワードでは開けませんでした(保存は消しました)</string>
+    <string name="pdf_pw_save">このパスワードを保存する</string>
+    <string name="pdf_pw_pick">保存したパスワードから選ぶ</string>
+    <string name="pdf_pw_pick_title">保存したパスワード</string>
+    <string name="pdf_pw_open">開く</string>
+    <string name="pdf_pw_enter">パスワードを入力</string>
+    <string name="settings_pdfpw_group">PDF のパスワード</string>
+    <string name="settings_pdfpw_title">保存した PDF のパスワード</string>
+    <string name="settings_pdfpw_none">保存したものはありません</string>
+    <string name="settings_pdfpw_count">%1$d 件</string>
+    <string name="settings_pdfpw_note">パスワードは、この端末の中で暗号化して保存します。画面には出さず、バックアップにも入りません。</string>
+    <string name="settings_pdfpw_delete">削除</string>
+    <string name="settings_pdfpw_clear">すべて消す</string>
+    <string name="settings_pdfpw_close">閉じる</string>
     <string name="pdf_ui_004">PDFを開けません(%1$s)</string>
     <string name="pdf_ui_005">「%1$s」を取り込んでいます</string>
     <string name="pdf_ui_006">「%1$s」の取り込みが終わりました</string>
@@ -947,6 +965,7 @@
 
     <!-- viewer/PreviewUi.kt -->
     <string name="preview_ui_001">読み込めません</string>
+    <string name="preview_ui_partial">途中で切れているため、読めたところまで整形して表示しています</string>
     <string name="preview_ui_002">整形済み</string>
     <string name="preview_ui_003">JSONとして読めないため、そのまま表示しています</string>
     <string name="preview_ui_004">整形済み</string>
@@ -1138,6 +1157,32 @@
 
     <!-- media/MidiPlay.kt -->
     <string name="midi_play_001">大きすぎて開けません</string>
+    <string name="log_debug_off">デバッグモードをオフにする</string>
+    <string name="log_tab_settings">設定</string>
+    <string name="debug_chip_panel">パネル</string>
+    <string name="debug_chip_pause">一時停止</string>
+    <string name="debug_chip_resume">再開</string>
+    <string name="debug_menu_copy">表示中の分をコピー</string>
+    <string name="debug_menu_strip">数行の表示に切り替える</string>
+    <string name="debug_menu_hide">小窓を隠す(設定で戻せます)</string>
+    <string name="log_overlay_style_title">小窓の形</string>
+    <string name="log_overlay_style_bubble">丸いボタン(押すとパネルが開く)。押して切り替え</string>
+    <string name="log_overlay_style_strip">新しい数行をずっと出す。押して切り替え</string>
+    <string name="log_stack_hint">▸ 続き %d 行(押すと開く)</string>
+    <string name="log_copy_line">この行をコピー</string>
+    <string name="log_only_category">「%s」だけにする</string>
+    <string name="log_cat_all">全部のカテゴリ</string>
+    <string name="log_share">共有</string>
+    <string name="log_scroll_top">先頭へ</string>
+    <string name="log_scroll_bottom">末尾へ</string>
+    <string name="player_keep_playing">再生したまま一覧に戻る</string>
+    <string name="player_keep_toast">再生は続きます。左のメニューの上の小さなプレイヤーか、通知から操作できます</string>
+    <string name="drawer_player_open">再生画面を開く</string>
+    <string name="drawer_player_stop">停止して閉じる</string>
+    <string name="drawer_player_now">再生中</string>
+    <string name="rcp_001">RCP(レコンポーザーの曲データ)として読めません。対応しているのは、先頭が「RCM-PC98V2.0」の .rcp です</string>
+    <string name="rcp_002">曲が複雑すぎて、MIDI に直せません</string>
+    <string name="formats_rcp_note">MIDI に直して、端末の音源で再生します(レコンポーザーの .rcp)</string>
     <string name="midi_play_002">「%1$s」を取り込んでいます</string>
     <string name="midi_play_003">「%1$s」の取り込みが終わりました</string>
     <string name="midi_play_004">「%1$s」を取り込めませんでした</string>
@@ -1275,6 +1320,7 @@
 
     <!-- office/SlideStyle.kt -->
     <string name="slide_style_001">XMLが空</string>
+    <string name="slide_style_002">XMLの入れ子が深すぎます(壊れているか、細工されたファイルです)</string>
 
     <!-- office/SlideUi.kt -->
     <string name="slide_ui_001">スライドがありません</string>
@@ -1469,6 +1515,7 @@
     <string name="zip_reader_010">ZIPが壊れています: %1$s</string>
     <string name="zip_reader_011">未対応の圧縮方式のZIP(%1$s): %2$s</string>
     <string name="zip_reader_012">ZIPが途中で切れています</string>
+    <string name="zip_reader_013">ZIPの「%1$s」が、書かれている大きさより大きく展開されます(壊れているか、危険なファイルです)</string>
 
     <!-- cad/Cad.kt -->
     <string name="cad_001">図形が多すぎて表示できません</string>
@@ -1491,6 +1538,7 @@
     <string name="cad_ui_014">閉じる</string>
     <string name="cad_ui_015">すべて表示</string>
     <string name="cad_ui_016">すべて隠す</string>
+    <string name="cad_ui_rendering">描画中…</string>
 
     <!-- cad/DiagramUi.kt -->
     <string name="diagram_ui_001">大きすぎて表示できません(%1$s MB まで)</string>
@@ -1504,7 +1552,6 @@
     <string name="drawio_003">画像</string>
 
     <!-- cad/Dxf.kt -->
-    <string name="dxf_001">バイナリ形式の DXF には対応していません</string>
     <plurals name="dxf_unsupported_all"><item quantity="other">このファイルの図形には対応していません(%1$d 個)</item></plurals>
     <plurals name="dxf_unsupported_some"><item quantity="other">対応していない図形が %1$d 個あります</item></plurals>
 
@@ -2011,4 +2058,142 @@
     <plurals name="op_downloaded">
         <item quantity="other">%1$d件を「ダウンロード」に保存しました</item>
     </plurals>
+
+    <!-- browser/SearchFilterUi.kt -->
+    <string name="search_any">指定なし</string>
+    <string name="search_kind_title">種類</string>
+    <string name="search_kind_all">すべて</string>
+    <string name="search_kind_folder">フォルダ</string>
+    <string name="search_kind_image">画像</string>
+    <string name="search_kind_video">動画</string>
+    <string name="search_kind_audio">音声</string>
+    <string name="search_kind_document">書類</string>
+    <string name="search_kind_archive">書庫</string>
+    <string name="search_kind_apk">APK</string>
+    <string name="search_age_title">更新日</string>
+    <string name="search_age_today">今日</string>
+    <string name="search_age_week">7日以内</string>
+    <string name="search_age_month">30日以内</string>
+    <string name="search_age_year">1年以内</string>
+    <string name="search_size_title">大きさ</string>
+    <string name="search_size_1mb">1MB以上</string>
+    <string name="search_size_10mb">10MB以上</string>
+    <string name="search_size_100mb">100MB以上</string>
+    <string name="search_size_1gb">1GB以上</string>
+    <plurals name="search_result_count"><item quantity="other">%1$d件</item></plurals>
+    <string name="search_limit_note">上限の%1$d件までです。絞り込むと続きが見つかります</string>
+
+    <!-- storage/NewFile.kt・browser/Dialogs.kt・viewer/EditNameUi.kt -->
+    <string name="new_file_text">新しいテキストファイル</string>
+    <string name="new_file_other">新しいファイル…</string>
+    <string name="new_file_title">新しいファイル(%1$s)</string>
+    <string name="new_file_default_name">新しいファイル</string>
+    <string name="new_file_done">ファイルを作成しました</string>
+    <string name="new_file_kind_text">テキスト</string>
+    <string name="new_file_kind_markdown">Markdown</string>
+    <string name="new_file_kind_csv">CSV(表)</string>
+    <string name="new_file_kind_json">JSON</string>
+    <string name="new_file_kind_html">HTML</string>
+    <string name="new_file_kind_xml">XML</string>
+    <string name="new_file_kind_empty">空のファイル(拡張子は自分で付ける)</string>
+    <string name="edit_name_section">ファイル名</string>
+    <string name="edit_name_save_as">別名で保存</string>
+    <string name="edit_name_save_as_ok">保存</string>
+    <string name="edit_name_rename">名前を変更</string>
+    <string name="edit_name_rename_failed">名前を変更できませんでした</string>
+
+    <!-- geo/ (地図) -->
+    <string name="viewer_map_mode">表示のしかた</string>
+    <string name="viewer_map_view">地図</string>
+    <string name="viewer_map_source">元の文字</string>
+    <string name="geo_too_big">大きすぎて地図にできません(GeoJSON は 40MB までです)</string>
+    <string name="geo_unknown_format">地図のファイルとして読めない形式です</string>
+    <string name="geo_bad_xml">XML を読めませんでした: %1$s</string>
+    <string name="geo_truncated">点が多すぎるため、最初の %1$d 点までを表示しています</string>
+    <string name="geo_kmz_no_kml">KMZ の中に KML がありません</string>
+    <string name="geo_kml_unsupported">地図の上に重ねる画像と、ネットワークリンクには対応していません</string>
+    <string name="geo_not_geojson">GeoJSON として読めませんでした</string>
+    <string name="geo_crs_warn">座標系(%1$s)は WGS84 ではない可能性があります。位置がずれて表示されることがあります</string>
+    <string name="geo_not_pmtiles">PMTiles として読めませんでした</string>
+    <string name="geo_pmtiles_version">PMTiles のバージョン %1$d には対応していません(バージョン 3 だけです)</string>
+    <string name="geo_empty">地図に出せるデータがありません</string>
+    <string name="geo_no_random">このストレージのファイルは、必要な部分だけを読む方式に対応していないため、開けません</string>
+    <string name="geo_mbtiles_open">MBTiles を開けませんでした</string>
+    <string name="geo_style_failed">背景の地図を描けませんでした。背景なしで表示します</string>
+    <string name="geo_bg_unavailable">既定の背景を開けませんでした</string>
+    <string name="geo_info">情報</string>
+    <string name="geo_background">背景</string>
+    <string name="geo_bg_none">背景なし</string>
+    <string name="geo_bg_default">既定の背景: %1$s</string>
+    <string name="geo_bg_set_default">この地図を既定の背景にする</string>
+    <string name="geo_bg_default_set">既定の背景にしました。GPX などを開くと、この地図の上に出ます</string>
+    <string name="geo_close">閉じる</string>
+    <string name="geo_kind_track">軌跡</string>
+    <string name="geo_kind_route">ルート</string>
+    <string name="geo_kind_waypoint">地点</string>
+    <string name="geo_kind_shape">図形</string>
+    <string name="geo_counts">軌跡・ルート %1$d 本 / 地点 %2$d 個 / 図形 %3$d 個</string>
+    <string name="geo_stat_points">点の数: %1$d</string>
+    <string name="geo_stat_distance">距離: %1$s</string>
+    <string name="geo_stat_climb">登り %1$s m / 下り %2$s m</string>
+    <string name="geo_stat_ele">標高 %1$s 〜 %2$s m</string>
+    <string name="geo_stat_start">開始: %1$s</string>
+    <string name="geo_stat_duration">所要時間: %1$s</string>
+    <string name="geo_stat_moving">動いていた時間: %1$s</string>
+    <string name="credit_maplibre_name">MapLibre Native 13.8.0</string>
+    <string name="credit_maplibre_note">地図(PMTiles・MBTiles・GPX など)を描くために使っています。同じ仲間の MapLibre Gestures 0.0.4(BSD 2-Clause)を含みます。</string>
+    <string name="credit_maplibre_deps_name">OkHttp 4.12.0・Okio 3.6.0・Timber 5.0.1・JSpecify 1.0.0</string>
+    <string name="credit_maplibre_deps_note">MapLibre が使っています。MapLibre GeoJSON 6.0.1・Turf 6.0.1 も同じ(いずれも Apache 2.0)。</string>
+    <string name="credit_notosans_name">Noto Sans の文字データ</string>
+    <string name="credit_notosans_note">地図の文字の表示に使っています(Protomaps basemaps-assets)</string>
+    <string name="formats_map_group">地図</string>
+    <string name="formats_map_tiles">地図データ</string>
+    <string name="formats_map_tiles_note">背景の地図として見られます。NAS のものは、必要な部分だけを読みます(PMTiles)</string>
+    <string name="formats_map_files">軌跡・地図ファイル</string>
+    <string name="formats_map_files_note">地図の上に線・面・地点を重ねて見られます。距離や標高の情報も出ます</string>
+    <string name="geo_tile_format">地図データの種類: %1$s(%2$s)</string>
+    <string name="geo_tile_zoom">ズーム: %1$d 〜 %2$d</string>
+    <string name="geo_tile_layers">層: %1$s</string>
+    <string name="geo_tile_attr">出典: %1$s</string>
+    <string name="geo_log_title">描画の記録(背景が出ないときの調査用)</string>
+    <string name="geo_copy">コピー</string>
+    <string name="geo_copied">コピーしました</string>
+    <string name="debug_mode_title">デバッグモード</string>
+    <string name="debug_mode_sub">オンの間、ファイルの読み書き・画面の移動・NAS・地図・エラーなどを細かく記録し、画面の下に重ねて表示します。コピーして送れます</string>
+    <string name="debug_chip_all">ログ全文</string>
+    <string name="perf_log_f_all">すべて</string>
+    <string name="perf_log_f_warn">警告以上</string>
+    <string name="perf_log_f_err">エラーだけ</string>
+    <string name="perf_log_f_search">検索(文字を入れると絞り込み)</string>
+    <string name="perf_log_slot_now">今回</string>
+    <string name="perf_log_slot_prev1">前回</string>
+    <string name="perf_log_slot_prev2">前々回</string>
+    <string name="perf_log_count">%1$d 件を表示(全部で %2$d 件)</string>
+    <string name="settings_log_title">ログとデバッグ</string>
+    <string name="logview_title">ログの全文</string>
+    <string name="settings_log_sum">動作の記録 %1$d 回分・異常終了 %2$d 件</string>
+    <string name="log_group_mode">デバッグモード</string>
+    <string name="log_overlay_title">ログの小窓を出す</string>
+    <string name="log_overlay_sub">デバッグモード中、画面に小さな丸いボタンを出します。押すと、新しいログを見られるパネルが開きます(ボタンは動かせます)</string>
+    <string name="log_keep_title">デバッグモードを切っても動作の記録を続ける</string>
+    <string name="log_keep_sub">メモリ・スレッド・開いているファイルなどを、10 秒ごとに記録します。重くなる原因を調べるときに使います</string>
+    <string name="log_group_view">ログを見る</string>
+    <string name="log_open_perf_title">ログの全文</string>
+    <string name="log_open_perf_sub">画面いっぱいに表示。絞り込み・検索ができ、過去の起動ぶん(いま %1$d 回分)も見られます</string>
+    <string name="log_group_keep">保存と消去</string>
+    <string name="log_keep_note">起動 1 回ごとに最大 %1$d 行まで、過去 %2$d 回分を端末の中に残します(古いものから消えます)。端末の外には出しません。</string>
+    <string name="log_clear_all">すべての記録を消す</string>
+    <string name="log_clear_all_sub">動作の記録と、異常終了の記録を、すべて消します</string>
+    <string name="log_clear_confirm">動作の記録(過去の起動ぶんも)と、異常終了の記録を、すべて消します。消したものは元に戻せません</string>
+    <string name="log_tab_perf">動作の記録</string>
+    <string name="log_tab_crash">異常終了</string>
+    <string name="log_run_n">%1$d 回前</string>
+    <string name="log_order_new">新しい順</string>
+    <string name="log_order_old">古い順</string>
+    <string name="log_loading">読み込み中…</string>
+    <string name="log_copied">コピーしました</string>
+    <string name="log_copied_one">この 1 件をコピーしました</string>
+    <string name="log_save">保存</string>
+    <string name="log_saved">ダウンロードに保存しました: %1$s</string>
+    <string name="log_save_failed">保存できませんでした: %1$s</string>
 </resources>

@@ -351,7 +351,7 @@ internal object PptDeck {
         fun masterOf(pid: Int): Master? = masters.getOrPut(pid) {
             val off = persist.offsets[pid] ?: return@getOrPut null
             val r = Ppt.rec(doc, off) ?: return@getOrPut null
-            if (r.type != 0x03F8) null else runCatching { readMaster(shared, r) }.getOrNull()
+            if (r.type != 0x03F8) null else runLogged("PptDeck") { readMaster(shared, r) }.getOrNull()
         }
 
         val slides = ArrayList<SlideDoc>()
@@ -359,14 +359,14 @@ internal object PptDeck {
             val off = persist.offsets[pid]
             val r = if (off != null) Ppt.rec(doc, off) else null
             if (r == null || r.type != 0x03EE) { slides.add(SlideDoc(i + 1, false, null, emptyList())); continue }
-            slides.add(runCatching { readSlide(shared, r, i + 1, masterBySlideId, masterOrder, ::masterOf) }.getOrElse { SlideDoc(i + 1, false, null, emptyList()) })
+            slides.add(runLogged("PptDeck") { readSlide(shared, r, i + 1, masterBySlideId, masterOrder, ::masterOf) }.getOrElse { SlideDoc(i + 1, false, null, emptyList()) })
         }
 
         val cache = HashMap<Int, ByteArray?>()
         val read: (String) -> ByteArray? = { path ->
             val n = path.removePrefix("ppt-image/").toIntOrNull()
             if (n == null || n < 1 || n > bses.size) null
-            else synchronized(cache) { cache.getOrPut(n) { runCatching { blipData(bses[n - 1], pics) }.getOrNull() } }
+            else synchronized(cache) { cache.getOrPut(n) { runLogged("PptDeck") { blipData(bses[n - 1], pics) }.getOrNull() } }
         }
         return Result(SlideDeck(wPt, hPt, slides), read)
     }
@@ -477,8 +477,8 @@ internal object PptDeck {
             }
         }
         for (k in kids.drop(start)) when (k.type) {
-            0xF004 -> runCatching { shape(ctx, k, inner, out, boxes) }
-            0xF003 -> runCatching { group(ctx, k, inner, out, boxes) }
+            0xF004 -> runLogged("PptDeck") { shape(ctx, k, inner, out, boxes) }
+            0xF003 -> runLogged("PptDeck") { group(ctx, k, inner, out, boxes) }
         }
     }
 

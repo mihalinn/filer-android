@@ -10,7 +10,7 @@ object Pretty {
     // ---------------------------------------------------------------- JSON
 
     fun json(text: String): String? {
-        val t = text.removePrefix("﻿")
+        val t = text.removePrefix("\uFEFF")
         if (t.isBlank()) return null
         whole(t)?.let { return it }
         // 1 行に 1 つずつ JSON が並ぶ形式(JSON Lines)
@@ -19,6 +19,47 @@ object Pretty {
         val out = ArrayList<String>(lines.size)
         for (l in lines) out.add(whole(l) ?: return null)
         return out.joinToString("\n\n")
+    }
+
+    /**
+     * 途中で切れた JSON(大きなファイルの先頭だけを読んだもの)の、できるところまでの整形。
+     * 正しさは確かめず、文字列の外の { } [ ] , : だけを見て字下げする。{ または [ で始まらないときは null。
+     */
+    fun jsonPartial(text: String): String? {
+        val t = text.removePrefix("\uFEFF")
+        val first = t.indexOfFirst { !it.isWhitespace() }
+        if (first < 0 || (t[first] != '{' && t[first] != '[')) return null
+        val sb = StringBuilder(t.length + t.length / 4)
+        var depth = 0
+        var i = first
+        val n = t.length
+        fun newline() { sb.append('\n'); repeat(minOf(depth, MAX_DEPTH)) { sb.append("  ") } }
+        while (i < n) {
+            val c = t[i]
+            when {
+                c == '"' -> {
+                    val st = i
+                    i++
+                    while (i < n && t[i] != '"') { if (t[i] == '\\') i++; i++ }
+                    i = minOf(i + 1, n)
+                    sb.append(t, st, i)
+                    continue
+                }
+                c == '{' || c == '[' -> {
+                    var j = i + 1
+                    while (j < n && t[j].isWhitespace()) j++
+                    if (j < n && t[j] == (if (c == '{') '}' else ']')) { sb.append(c).append(t[j]); i = j + 1; continue }
+                    sb.append(c); depth++; newline()
+                }
+                c == '}' || c == ']' -> { depth = maxOf(0, depth - 1); newline(); sb.append(c) }
+                c == ',' -> { sb.append(','); newline() }
+                c == ':' -> sb.append(": ")
+                c.isWhitespace() -> {}
+                else -> sb.append(c)
+            }
+            i++
+        }
+        return sb.toString()
     }
 
     private fun whole(t: String): String? = try {
@@ -157,11 +198,12 @@ object Pretty {
         var close: String = ""
     }
 
-    fun xml(text: String): String? {
-        val t = text.removePrefix("﻿")
+    /** lenient=true は、途中で切れた XML(大きなファイルの先頭だけを読んだもの)。壊れた所から後ろを捨てて、できたところまで整える。 */
+    fun xml(text: String, lenient: Boolean = false): String? {
+        val t = text.removePrefix("\uFEFF")
         if (t.isBlank()) return null
         return try {
-            val nodes = parseXml(t)
+            val nodes = parseXml(t, lenient)
             if (nodes.none { it is XNode }) throw Bad() // タグが 1 つも無い文章は XML ではない
             format(nodes)
         } catch (e: Bad) {
@@ -169,12 +211,24 @@ object Pretty {
         }
     }
 
-    private fun parseXml(s: String): List<Any> {
+    private fun parseXml(s: String, lenient: Boolean = false): List<Any> {
         val root = XNode("", "")
         val stack = ArrayList<XNode>()
         stack.add(root)
-        var i = 0
         val n = s.length
+        try {
+            parseXmlBody(s, stack, n)
+        } catch (e: Bad) {
+            if (!lenient) throw e
+            // 切れた所から後ろは捨てる(閉じていないタグは、閉じのない形で出す)
+            return root.kids
+        }
+        if (stack.size != 1 && !lenient) throw Bad()
+        return root.kids
+    }
+
+    private fun parseXmlBody(s: String, stack: ArrayList<XNode>, n: Int) {
+        var i = 0
         while (i < n) {
             if (s[i] != '<') {
                 val e = s.indexOf('<', i).let { if (it < 0) n else it }
@@ -256,8 +310,6 @@ object Pretty {
                 }
             }
         }
-        if (stack.size != 1) throw Bad()
-        return root.kids
     }
 
     private fun format(nodes: List<Any>): String {
@@ -273,8 +325,8 @@ object Pretty {
             return
         }
         node as XNode
-        if (node.close.isEmpty()) {
-            sb.append(pad).append(node.open).append('\n') // <a/> など
+        if (node.close.isEmpty() && node.kids.isEmpty()) {
+            sb.append(pad).append(node.open).append('\n') // <a/> など(途中で切れて閉じのないものも)
             return
         }
         val onlyText = node.kids.size <= 1 && node.kids.all { it is String && !it.startsWith("<!--") }
@@ -287,6 +339,6 @@ object Pretty {
         }
         sb.append(pad).append(node.open).append('\n')
         for (k in node.kids) emit(k, depth + 1, sb)
-        sb.append(pad).append(node.close).append('\n')
+        if (node.close.isNotEmpty()) sb.append(pad).append(node.close).append('\n')
     }
 }

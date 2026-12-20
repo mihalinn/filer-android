@@ -62,7 +62,7 @@ object Ops {
 
     /** 通知付きのサービスを起動する。起動できなくても操作自体は続く(その場合は従来どおり画面が閉じるまで)。 */
     fun startService(ctx: Context) {
-        runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, TransferService::class.java)) }
+        runLogged("Ops") { ContextCompat.startForegroundService(ctx, Intent(ctx, TransferService::class.java)) }
     }
 
     fun snapshot(p: Progress, speed: Long) = ProgressView(

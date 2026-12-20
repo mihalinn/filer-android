@@ -36,7 +36,7 @@ private class ComicBook(val handle: ArchiveHandle, val pages: List<ZipReader.Ent
 private sealed interface ComicLoad {
     data object Busy : ComicLoad
     data class Ok(val book: ComicBook) : ComicLoad
-    data class Fail(val message: String) : ComicLoad
+    data class Fail(override val message: String) : ComicLoad, LoadFailure
 }
 
 private const val COMIC_PAGE_MAX_BYTES = 64L * 1024 * 1024
@@ -51,10 +51,13 @@ private fun openComic(ctx: android.content.Context, fs: Fs, item: FileItem): Com
         ComicLoad.Ok(ComicBook(handle, pages))
     }
 } catch (e: OpException) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     ComicLoad.Fail(e.message ?: Txt(R.string.comic_ui_002))
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     ComicLoad.Fail(e.message ?: Txt(R.string.comic_ui_003))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     ComicLoad.Fail(Txt(R.string.comic_ui_004))
 }
 
@@ -65,6 +68,7 @@ private fun loadPage(book: ComicBook, index: Int): ImageLoad {
     val bytes = try {
         synchronized(book.handle) { book.handle.source.open(e).use { it.readBytes() } }
     } catch (ex: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", ex)
         return ImageLoad.Fail(ex.message ?: Txt(R.string.comic_ui_006))
     }
     return ImageDecode.decodeBytes(bytes, 3072)?.let { ImageLoad.Ok(it.asImageBitmap()) } ?: ImageLoad.Fail(Txt(R.string.comic_ui_007))
@@ -78,7 +82,7 @@ private fun loadPage(book: ComicBook, index: Int): ImageLoad {
 internal fun ComicPane(fs: Fs, item: FileItem, rtl: Boolean, bars: Boolean, onTap: () -> Unit) {
     val ctx = LocalContext.current
     val load = produceState<ComicLoad>(ComicLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { openComic(ctx, fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("コミックを開く") { openComic(ctx, fs, item) } }
     }.value
     when (load) {
         ComicLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }

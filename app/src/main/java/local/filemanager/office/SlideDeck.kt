@@ -171,7 +171,7 @@ internal object SlideDeckParser {
         val defaultStyle = pres.child("defaultTextStyle")
         val tableStyles = HashMap<String, XNode>()
         read("ppt/tableStyles.xml")?.let { b ->
-            runCatching { XmlTree.parse(b) }.getOrNull()?.children("tblStyle")?.forEach { s -> s.a("styleId")?.let { tableStyles[it] = s } }
+            runLogged("SlideDeck") { XmlTree.parse(b) }.getOrNull()?.children("tblStyle")?.forEach { s -> s.a("styleId")?.let { tableStyles[it] = s } }
         }
         val cache = HashMap<String, Part?>()
         fun load(path: String): Part? = cache.getOrPut(path) {
@@ -179,7 +179,7 @@ internal object SlideDeckParser {
             val dir = path.substringBeforeLast('/', "")
             val name = path.substringAfterLast('/')
             val rels = OfficeXml.relationships(read("$dir/_rels/$name.rels"), dir)
-            runCatching { Part(path, XmlTree.parse(b), rels) }.getOrNull()
+            runLogged("SlideDeck") { Part(path, XmlTree.parse(b), rels) }.getOrNull()
         }
         val themes = HashMap<String, SlideTheme>()
         val slides = order.mapIndexed { i, path ->
@@ -613,12 +613,12 @@ internal object SlideDeckParser {
                 "<a:lastRow><a:tcTxStyle b=\"on\">${clr("lt1")}</a:tcTxStyle><a:tcStyle><a:tcBdr><a:top>${ln(38100)}</a:top></a:tcBdr><a:fill><a:solidFill>${clr(accent)}</a:solidFill></a:fill></a:tcStyle></a:lastRow>" +
                 "<a:firstRow><a:tcTxStyle b=\"on\">${clr("lt1")}</a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom>${ln(38100)}</a:bottom></a:tcBdr><a:fill><a:solidFill>${clr(accent)}</a:solidFill></a:fill></a:tcStyle></a:firstRow>" +
                 "</a:tblStyle>"
-            return runCatching { XmlTree.parse(xml.toByteArray()) }.getOrNull()
+            return runLogged("SlideDeck") { XmlTree.parse(xml.toByteArray()) }.getOrNull()
         }
         if (id == "{5940675A-B579-460E-94D1-54222C63F5DA}") {
             val l = "<a:ln w=\"12700\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill></a:ln>"
             val xml = "<a:tblStyle xmlns:a=\"x\"><a:wholeTbl><a:tcStyle><a:tcBdr><a:left>$l</a:left><a:right>$l</a:right><a:top>$l</a:top><a:bottom>$l</a:bottom><a:insideH>$l</a:insideH><a:insideV>$l</a:insideV></a:tcBdr></a:tcStyle></a:wholeTbl></a:tblStyle>"
-            return runCatching { XmlTree.parse(xml.toByteArray()) }.getOrNull()
+            return runLogged("SlideDeck") { XmlTree.parse(xml.toByteArray()) }.getOrNull()
         }
         return null
     }

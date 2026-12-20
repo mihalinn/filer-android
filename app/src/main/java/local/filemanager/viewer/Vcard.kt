@@ -39,7 +39,7 @@ object Vcard {
 
     /** 折り返された行(次の行が空白で始まる)と、QUOTED-PRINTABLE の「=」で終わる続きを、1 行につなぐ。 */
     private fun unfold(text: String): List<String> {
-        val raw = text.removePrefix("﻿").split("\r\n", "\n", "\r")
+        val raw = text.removePrefix("\uFEFF").split("\r\n", "\n", "\r")
         val out = ArrayList<String>()
         var i = 0
         while (i < raw.size) {

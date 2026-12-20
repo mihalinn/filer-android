@@ -57,7 +57,7 @@ import kotlin.math.sqrt
 private sealed interface StlLoad {
     data object Busy : StlLoad
     data class Ok(val mesh: Mesh, val print: PrintInfo? = null, val gcodes: List<String> = emptyList()) : StlLoad
-    data class Fail(val message: String, val print: PrintInfo? = null, val picture: ImageBitmap? = null, val gcodes: List<String> = emptyList()) : StlLoad
+    data class Fail(override val message: String, val print: PrintInfo? = null, val picture: ImageBitmap? = null, val gcodes: List<String> = emptyList()) : StlLoad, LoadFailure
 }
 
 private fun loadStl(fs: Fs, item: FileItem): StlLoad = try {
@@ -74,10 +74,13 @@ private fun loadStl(fs: Fs, item: FileItem): StlLoad = try {
         }
     }
 } catch (e: OpException) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     StlLoad.Fail(e.message ?: Txt(R.string.model_ui_001))
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     StlLoad.Fail(e.message ?: Txt(R.string.model_ui_002))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     StlLoad.Fail(Txt(R.string.model_ui_003))
 }
 
@@ -98,7 +101,7 @@ private fun printLine(p: PrintInfo): String {
 @Composable
 internal fun StlPane(fs: Fs, item: FileItem, bars: Boolean, onTap: () -> Unit) {
     val load = produceState<StlLoad>(StlLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadStl(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("3D モデルの解析") { loadStl(fs, item) } }
     }.value
     // 3MF にスライス結果が入っていれば、「層」に切り替えられる
     var layers by remember(item.path) { mutableStateOf(false) }

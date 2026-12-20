@@ -43,7 +43,7 @@ private class FontData(val info: FontInfo, val typeface: Typeface, val file: Fil
 private sealed interface FontLoad {
     data object Busy : FontLoad
     data class Ok(val font: FontData) : FontLoad
-    data class Fail(val message: String) : FontLoad
+    data class Fail(override val message: String) : FontLoad, LoadFailure
 }
 
 private fun openFont(ctx: Context, fs: Fs, item: FileItem, task: BgTask): FontLoad = try {
@@ -66,10 +66,13 @@ private fun openFont(ctx: Context, fs: Fs, item: FileItem, task: BgTask): FontLo
         FontLoad.Ok(FontData(info, Typeface.createFromFile(f), f))
     }
 } catch (e: OpException) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     FontLoad.Fail(e.message ?: Txt(R.string.font_ui_004))
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     FontLoad.Fail(Txt(R.string.font_ui_005, e.message ?: e.javaClass.simpleName))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     FontLoad.Fail(Txt(R.string.font_ui_006))
 }
 
@@ -79,10 +82,10 @@ internal fun FontPane(fs: Fs, item: FileItem) {
     val ctx = LocalContext.current
     val task = rememberBgTask(item.path, Txt(R.string.font_ui_007, item.name), Txt(R.string.font_ui_008, item.name), Txt(R.string.font_ui_009, item.name))
     val load = produceState<FontLoad>(FontLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { openFont(ctx, fs, item, task) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("フォントを開く") { openFont(ctx, fs, item, task) } }
     }.value
     when (load) {
-        FontLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal)
+        FontLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal, item.path)
         is FontLoad.Fail -> Box(Modifier.fillMaxSize()) {
             Text(load.message, color = Pv.text, modifier = Modifier.align(Alignment.Center).padding(32.dp))
         }

@@ -104,8 +104,8 @@ private class SlideImages(private val read: (String) -> ByteArray?) {
 
     fun load(path: String): Bitmap? {
         synchronized(map) { if (map.containsKey(path)) return map[path] }
-        val bytes = synchronized(lock) { runCatching { read(path) }.getOrNull() }
-        val b = bytes?.let { runCatching { ImageDecode.decodeBytes(it, 1600) }.getOrNull() }
+        val bytes = synchronized(lock) { runLogged("SlideUi") { read(path) }.getOrNull() }
+        val b = bytes?.let { runLogged("SlideUi") { ImageDecode.decodeBytes(it, 1600) }.getOrNull() }
         synchronized(map) { map[path] = b }
         return b
     }
@@ -313,14 +313,15 @@ private fun ShapeView(sh: SShape, s: Float, images: SlideImages, slide: SlideDoc
     val hDp = (sh.h * s).dp.coerceAtLeast(1.dp)
     val k = s * density.density
     val contours = remember(sh) { sh.geom?.let { SlideGeom.contours(it, sh.w, sh.h, sh.flipH, sh.flipV) } }
-    // 傾けた文字・縦書きの文字は、Compose の文字選択の仕組みが位置を合わせられず、長押しで落ちる。
-    // そこだけ選択の対象から外し、長押しでメニューを出して、文字をコピーする(まっすぐな文字は、今まで通り長押しで選べる)
-    val special = sh.rot != 0f || sh.text?.vert?.let { it != "horz" } == true
+    // スライドの文字は、Compose の文字選択の仕組みを使わず、長押しでメニューを出して、文字をコピーする。
+    // 傾けた文字・縦書き・箇条書きの記号・表の文字が混ざると、選択の仕組みが別の文字の位置を取り違え、
+    // 長押しのあとのドラッグで落ちる(実機で 2 回落ちた: offset(30) is out of bounds [0, 1])
+    val hasWords = sh.text != null || sh.table != null
     var menu by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     Box(
         Modifier.offset((sh.x * s).dp, (sh.y * s).dp).size(wDp, hDp).graphicsLayer { rotationZ = sh.rot }
-            .let { if (special) it.onLongPress { menu = true } else it },
+            .let { if (hasWords) it.onLongPress { menu = true } else it },
     ) {
         val pic = sh.picture
         if (pic != null) {
@@ -332,7 +333,7 @@ private fun ShapeView(sh: SShape, s: Float, images: SlideImages, slide: SlideDoc
             sh.table?.let { TableView(it, s, density) }
             sh.text?.let { BodyText(it, s, sh.w, sh.h, density) }
         }
-        if (special) DisableSelection { words() } else words()
+        DisableSelection { words() }
         if (menu) {
             val own = (sh.text?.takeIf { it.hasText }?.plainText() ?: sh.table?.plainText()).orEmpty()
             ListMenu(

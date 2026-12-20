@@ -118,6 +118,11 @@ class MediaSupportTest {
         assertFalse(isPlayable(FileKind.IMAGE))
         assertFalse(isPlayable(FileKind.DOCUMENT))
         assertTrue(FileOps.kindOf("recording.ts") == FileKind.VIDEO)
+        // 小さい「.ts」は TypeScript のソース(動画として再生画面に回さない)。大きいものは録画
+        fun item(size: Long) = local.filemanager.FileItem("/a/sample.ts", "sample.ts", false, size, 0L)
+        assertEquals(FileKind.OTHER, item(463).kind)
+        assertEquals(FileKind.VIDEO, item(20L * 1024 * 1024).kind)
+        assertEquals(FileKind.VIDEO, item(-1).kind)
         assertTrue(FileOps.kindOf("song.flac") == FileKind.AUDIO)
     }
 }

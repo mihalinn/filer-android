@@ -45,7 +45,7 @@ private fun openZipBox(fs: Fs, item: FileItem, limit: Long = 64L * 1024 * 1024):
         val reader = ZipReader(src)
         val byName = reader.entries.filter { !it.isDir }.associateBy { ZipTree.clean(it.name) }
         return ZipBox(byName.keys, { name ->
-            byName[name]?.takeIf { it.size <= limit }?.let { e -> runCatching { reader.open(e).use { it.readBytes() } }.getOrNull() }
+            byName[name]?.takeIf { it.size <= limit }?.let { e -> runLogged("AppleUi") { reader.open(e).use { it.readBytes() } }.getOrNull() }
         }, { src.close() })
     } catch (e: Throwable) {
         src.close()
@@ -71,15 +71,17 @@ private fun Heading(text: String) {
 private sealed interface IworkLoad {
     data object Busy : IworkLoad
     data class Ok(val info: IworkInfo, val preview: Bitmap?) : IworkLoad
-    data class Fail(val message: String) : IworkLoad
+    data class Fail(override val message: String) : IworkLoad, LoadFailure
 }
 
 private fun loadIwork(fs: Fs, item: FileItem): IworkLoad {
     val box = try {
         openZipBox(fs, item, 256L * 1024 * 1024)
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return IworkLoad.Fail(e.message ?: Txt(R.string.apple_ui_002))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return IworkLoad.Fail(Txt(R.string.apple_ui_003))
     }
     return try {
@@ -87,10 +89,13 @@ private fun loadIwork(fs: Fs, item: FileItem): IworkLoad {
         val bmp = info.preview?.let { n -> box.read(n)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
         IworkLoad.Ok(info, bmp)
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         IworkLoad.Fail(e.message ?: Txt(R.string.apple_ui_004))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         IworkLoad.Fail(Txt(R.string.apple_ui_005, e.message ?: e.javaClass.simpleName))
     } catch (e: OutOfMemoryError) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         IworkLoad.Fail(Txt(R.string.apple_ui_006))
     } finally {
         box.close()
@@ -103,7 +108,7 @@ internal fun IworkPane(fs: Fs, item: FileItem, onOpenInner: (FmViewModel.ViewerR
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val load = produceState<IworkLoad>(IworkLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadIwork(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("iWork の解析") { loadIwork(fs, item) } }
     }.value
     when (load) {
         IworkLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }
@@ -129,7 +134,7 @@ internal fun IworkPane(fs: Fs, item: FileItem, onOpenInner: (FmViewModel.ViewerR
                             Txt(R.string.apple_ui_013), color = Pv.link, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 14.dp).clickable {
                                 scope.launch {
-                                    val f = runCatching { withContext(Dispatchers.IO) { extractPdf(ctx.cacheDir, fs, item, info.pdf) } }.getOrNull()
+                                    val f = runLogged("AppleUi") { withContext(Dispatchers.IO) { extractPdf(ctx.cacheDir, fs, item, info.pdf) } }.getOrNull()
                                     if (f != null) onOpenInner(FmViewModel.ViewerRequest(LocalFs, listOf(FileItem(f.path, f.name, false, f.length(), f.lastModified())), 0))
                                 }
                             },
@@ -176,22 +181,26 @@ private fun extractPdf(cache: File, fs: Fs, item: FileItem, entry: String): File
 private sealed interface IpaLoad {
     data object Busy : IpaLoad
     data class Ok(val info: IpaInfo, val fileCount: Int) : IpaLoad
-    data class Fail(val message: String) : IpaLoad
+    data class Fail(override val message: String) : IpaLoad, LoadFailure
 }
 
 private fun loadIpa(fs: Fs, item: FileItem): IpaLoad {
     val box = try {
         openZipBox(fs, item)
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return IpaLoad.Fail(e.message ?: Txt(R.string.apple_ui_023))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return IpaLoad.Fail(Txt(R.string.apple_ui_024))
     }
     return try {
         IpaLoad.Ok(Ipa.parse(box.names, box.read), box.names.size)
     } catch (e: OpException) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         IpaLoad.Fail(e.message ?: Txt(R.string.apple_ui_025))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         IpaLoad.Fail(Txt(R.string.apple_ui_026, e.message ?: e.javaClass.simpleName))
     } finally {
         box.close()
@@ -202,7 +211,7 @@ private fun loadIpa(fs: Fs, item: FileItem): IpaLoad {
 @Composable
 internal fun IpaPane(fs: Fs, item: FileItem, onList: () -> Unit) {
     val load = produceState<IpaLoad>(IpaLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadIpa(fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("IPA の解析") { loadIpa(fs, item) } }
     }.value
     when (load) {
         IpaLoad.Busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }

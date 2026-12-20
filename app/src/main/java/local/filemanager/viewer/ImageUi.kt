@@ -54,7 +54,7 @@ internal sealed interface ImageLoad {
 
     /** 動く画像(GIF・アニメーション WebP)。 */
     data class Anim(val drawable: AnimatedImageDrawable) : ImageLoad
-    data class Fail(val message: String) : ImageLoad
+    data class Fail(override val message: String) : ImageLoad, LoadFailure
 }
 
 /** 動く画像なら、動くままの絵にして返す。動かない・読めないときは null(静止画として読み直す)。 */
@@ -98,6 +98,7 @@ private fun loadFull(fs: Fs, item: FileItem): ImageLoad {
     val bytes = try {
         fs.open(item.path).use { it.readBytes() }
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return ImageLoad.Fail(e.message ?: Txt(R.string.image_ui_003))
     }
     return ImageDecode.decodeBytes(bytes, VIEW_LIMIT)?.let { ImageLoad.Ok(it.asImageBitmap()) }
@@ -110,6 +111,7 @@ private fun loadSvg(fs: Fs, item: FileItem): ImageLoad {
     val bytes = try {
         fs.open(item.path).use { it.readBytes() }
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         return ImageLoad.Fail(e.message ?: Txt(R.string.image_ui_006))
     }
     val bmp = SvgRender.render(bytes, VIEW_LIMIT.coerceAtMost(2560))
@@ -125,7 +127,7 @@ internal fun ZoomableImage(fs: Fs, item: FileItem, active: Boolean, onTap: () ->
 @Composable
 internal fun ZoomableLoaded(key: Any, load: () -> ImageLoad, active: Boolean, onTap: () -> Unit) {
     val state = produceState<ImageLoad>(ImageLoad.Busy, key) {
-        value = withContext(Dispatchers.IO) { load() }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("画像のデコード") { load() } }
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }

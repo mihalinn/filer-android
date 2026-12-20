@@ -92,6 +92,12 @@ internal fun HomeScreen(vm: FmViewModel, onPending: (Pending) -> Unit) {
     val sums = vm.categorySummary
     fun catSub(c: Category): String? = sums[c]?.let { (n, bytes) -> "${FileOps.formatSize(bytes)} ($n)" }
 
+    // 「ダウンロード」フォルダがあるかの確認は、画面のスレッドで行わない(組み立てのたびにディスクを読むことになる)
+    val downloadDir = vm.volumes.firstOrNull()?.dir?.let { File(it, "Download") }
+    val hasDownload by androidx.compose.runtime.produceState(false, downloadDir) {
+        value = downloadDir != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { downloadDir.isDirectory }
+    }
+
     val all = buildList {
         vm.volumes.forEach { v ->
             add(Tile("vol:${v.dir.path}", v.label, // 狭い列(4〜5)では全体の容量を省いて、文字が欠けないようにする
@@ -99,8 +105,8 @@ internal fun HomeScreen(vm: FmViewModel, onPending: (Pending) -> Unit) {
                 { Badge(Icons.Default.Storage, Color(0xFF9AA3C7), 46) }) { vm.openLocal(v.dir.path) })
         }
         add(Tile("system", Txt(R.string.home_001), null, false, { Badge(Icons.Default.PhoneAndroid, Color(0xFF9AA3C7), 54) }) { vm.openLocal("/") })
-        val download = vm.volumes.firstOrNull()?.dir?.let { File(it, "Download") }
-        if (download != null && download.isDirectory) {
+        val download = downloadDir
+        if (download != null && hasDownload) {
             add(Tile("download", Txt(R.string.home_002), null, true, { Badge(Icons.Default.Download, Color(0xFF7FB5E6), 46) }) { vm.openShortcut(Place("local", download.path)) })
         }
         for (cat in listOf(Category.IMAGE, Category.AUDIO, Category.VIDEO, Category.DOCUMENT, Category.APK, Category.RECENT)) {
@@ -141,6 +147,7 @@ internal fun HomeScreen(vm: FmViewModel, onPending: (Pending) -> Unit) {
     // 引っ張って、ストレージの空きや件数を取り直す
     PullRefresh(onRefresh = { vm.refreshVolumesInBackground(); vm.refreshHome() }, isBusy = { false }, modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
+            state = rememberKeptGridState(vm.scrollMemory, "home", ready = true),
             columns = GridCells.Fixed(vm.homeCols),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
@@ -397,6 +404,7 @@ internal fun NetworkScreen(vm: FmViewModel, onPending: (Pending) -> Unit) {
         }
     } else LazyColumn(
         Modifier.fillMaxSize(),
+        state = rememberKeptListState(vm.scrollMemory, "network", ready = true),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

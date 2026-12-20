@@ -81,7 +81,7 @@
     <string name="screens_001">Access to all files is required</string>
     <string name="screens_002">To show and manage files, turn on “Allow access to manage all files” in Settings</string>
     <string name="screens_003">Open Settings</string>
-    <string name="screens_004">The app crashed last time. You can check the cause in Settings under “Problems and requests”</string>
+    <string name="screens_004">The app crashed last time. With debug mode on, you can check the cause in Settings under “Logs and debug”</string>
     <string name="screens_005">New folder</string>
     <plurals name="selection_count">
         <item quantity="one">%1$d selected</item>
@@ -328,7 +328,7 @@
     <string name="dialogs_059">Cancel</string>
 
     <!-- browser/ListUi.kt -->
-    <string name="list_ui_001">Type part of a file name</string>
+    <string name="list_ui_001">Type part of a file name, or pick a filter above. Separate words with spaces to match all of them</string>
     <string name="list_ui_002">Searching…</string>
     <string name="list_ui_003">Nothing found</string>
     <string name="list_ui_004">Loading…</string>
@@ -560,7 +560,7 @@
     <string name="about_ui_012">Includes Activity, Core, Lifecycle and ExifInterface. The icons on screen are Material Icons (Google).</string>
     <string name="about_ui_013">Kotlin standard library 1.9.22 and kotlinx.coroutines 1.7.1</string>
     <string name="about_ui_014">Includes JetBrains annotations (Apache 2.0)</string>
-    <string name="about_ui_015">Guava 33.3.1 (for Android)</string>
+    <string name="about_ui_015">Guava 33.5.0 (for Android)</string>
     <string name="about_ui_016">Used by Media3. Includes failureaccess 1.0.2, listenablefuture 1.0 and Error Prone annotations 2.38.0 (all Apache 2.0).</string>
     <string name="about_ui_017">smbj 0.13.0 (connecting to a NAS)</string>
     <string name="about_ui_018">Also uses asn-one 0.6.0 (Apache 2.0) by the same author</string>
@@ -993,7 +993,25 @@
     <!-- viewer/PdfUi.kt -->
     <string name="pdf_ui_001">Too large to show (up to %1$s MB). Use “Open in another app” in the menu</string>
     <string name="pdf_ui_002">Cannot create a temporary file</string>
-    <string name="pdf_ui_003">Password-protected PDFs cannot be shown. Use “Open in another app” in the menu</string>
+    <string name="pdf_ui_003">This PDF cannot be shown without its password. Enter it again, or use “Open in another app” in the menu</string>
+    <string name="pdf_pw_title">Password required</string>
+    <string name="pdf_pw_label">Password</string>
+    <string name="pdf_pw_toggle">Show or hide</string>
+    <string name="pdf_pw_wrong">Wrong password</string>
+    <string name="pdf_pw_saved_failed">The saved password did not work (it was removed)</string>
+    <string name="pdf_pw_save">Save this password</string>
+    <string name="pdf_pw_pick">Choose a saved password</string>
+    <string name="pdf_pw_pick_title">Saved passwords</string>
+    <string name="pdf_pw_open">Open</string>
+    <string name="pdf_pw_enter">Enter password</string>
+    <string name="settings_pdfpw_group">PDF passwords</string>
+    <string name="settings_pdfpw_title">Saved PDF passwords</string>
+    <string name="settings_pdfpw_none">Nothing saved</string>
+    <string name="settings_pdfpw_count">%1$d saved</string>
+    <string name="settings_pdfpw_note">Passwords are encrypted and kept on this device. They are never shown on screen and are not included in backups.</string>
+    <string name="settings_pdfpw_delete">Delete</string>
+    <string name="settings_pdfpw_clear">Delete all</string>
+    <string name="settings_pdfpw_close">Close</string>
     <string name="pdf_ui_004">Cannot open the PDF (%1$s)</string>
     <string name="pdf_ui_005">Importing “%1$s”</string>
     <string name="pdf_ui_006">Finished importing “%1$s”</string>
@@ -1048,6 +1066,7 @@
 
     <!-- viewer/PreviewUi.kt -->
     <string name="preview_ui_001">Cannot read</string>
+    <string name="preview_ui_partial">Cut off at the size limit; formatted as far as it could be read</string>
     <string name="preview_ui_002">Formatted</string>
     <string name="preview_ui_003">Cannot be read as JSON, so it is shown as is</string>
     <string name="preview_ui_004">Formatted</string>
@@ -1242,6 +1261,32 @@
 
     <!-- media/MidiPlay.kt -->
     <string name="midi_play_001">Too large to open</string>
+    <string name="log_debug_off">Turn debug mode off</string>
+    <string name="log_tab_settings">Settings</string>
+    <string name="debug_chip_panel">Panel</string>
+    <string name="debug_chip_pause">Pause</string>
+    <string name="debug_chip_resume">Resume</string>
+    <string name="debug_menu_copy">Copy what is shown</string>
+    <string name="debug_menu_strip">Switch to the few-lines view</string>
+    <string name="debug_menu_hide">Hide the window (bring it back in Settings)</string>
+    <string name="log_overlay_style_title">Window style</string>
+    <string name="log_overlay_style_bubble">Round button (opens a panel). Tap to switch</string>
+    <string name="log_overlay_style_strip">Always show the latest few lines. Tap to switch</string>
+    <string name="log_stack_hint">▸ %d more lines (tap to open)</string>
+    <string name="log_copy_line">Copy this line</string>
+    <string name="log_only_category">Only \'%s\'</string>
+    <string name="log_cat_all">All categories</string>
+    <string name="log_share">Share</string>
+    <string name="log_scroll_top">To the top</string>
+    <string name="log_scroll_bottom">To the bottom</string>
+    <string name="player_keep_playing">Keep playing and go back to the list</string>
+    <string name="player_keep_toast">Playback continues. Control it from the small player at the top of the left menu, or from the notification</string>
+    <string name="drawer_player_open">Open the player</string>
+    <string name="drawer_player_stop">Stop and close</string>
+    <string name="drawer_player_now">Now playing</string>
+    <string name="rcp_001">Cannot read this as RCP (Recomposer song data). Only .rcp files that start with “RCM-PC98V2.0” are supported</string>
+    <string name="rcp_002">The song is too complex to convert to MIDI</string>
+    <string name="formats_rcp_note">Converted to MIDI and played with the device synthesizer (Recomposer .rcp)</string>
     <string name="midi_play_002">Importing “%1$s”</string>
     <string name="midi_play_003">Finished importing “%1$s”</string>
     <string name="midi_play_004">Could not import “%1$s”</string>
@@ -1379,6 +1424,7 @@
 
     <!-- office/SlideStyle.kt -->
     <string name="slide_style_001">The XML is empty</string>
+    <string name="slide_style_002">The XML is nested too deeply (corrupt or crafted file)</string>
 
     <!-- office/SlideUi.kt -->
     <string name="slide_ui_001">There are no slides</string>
@@ -1597,6 +1643,7 @@
     <string name="zip_reader_010">The ZIP is damaged: %1$s</string>
     <string name="zip_reader_011">ZIP with an unsupported compression method (%1$s): %2$s</string>
     <string name="zip_reader_012">The ZIP is cut off</string>
+    <string name="zip_reader_013">%1$s in the ZIP expands beyond its declared size (corrupt or malicious file)</string>
 
     <!-- cad/Cad.kt -->
     <string name="cad_001">Too many shapes to display</string>
@@ -1619,6 +1666,7 @@
     <string name="cad_ui_014">Close</string>
     <string name="cad_ui_015">Show all</string>
     <string name="cad_ui_016">Hide all</string>
+    <string name="cad_ui_rendering">Drawing…</string>
 
     <!-- cad/DiagramUi.kt -->
     <string name="diagram_ui_001">Too large to show (up to %1$s MB)</string>
@@ -1632,7 +1680,6 @@
     <string name="drawio_003">Image</string>
 
     <!-- cad/Dxf.kt -->
-    <string name="dxf_001">Binary DXF is not supported</string>
     <plurals name="dxf_unsupported_all">
         <item quantity="one">The shapes in this file are not supported (%1$d shape)</item>
         <item quantity="other">The shapes in this file are not supported (%1$d shapes)</item>
@@ -2216,4 +2263,145 @@
         <item quantity="one">Saved %1$d item to Downloads</item>
         <item quantity="other">Saved %1$d items to Downloads</item>
     </plurals>
+
+    <!-- browser/SearchFilterUi.kt -->
+    <string name="search_any">Any</string>
+    <string name="search_kind_title">Type</string>
+    <string name="search_kind_all">All</string>
+    <string name="search_kind_folder">Folders</string>
+    <string name="search_kind_image">Images</string>
+    <string name="search_kind_video">Videos</string>
+    <string name="search_kind_audio">Audio</string>
+    <string name="search_kind_document">Documents</string>
+    <string name="search_kind_archive">Archives</string>
+    <string name="search_kind_apk">APK</string>
+    <string name="search_age_title">Modified</string>
+    <string name="search_age_today">Today</string>
+    <string name="search_age_week">Last 7 days</string>
+    <string name="search_age_month">Last 30 days</string>
+    <string name="search_age_year">Last year</string>
+    <string name="search_size_title">Size</string>
+    <string name="search_size_1mb">1 MB or more</string>
+    <string name="search_size_10mb">10 MB or more</string>
+    <string name="search_size_100mb">100 MB or more</string>
+    <string name="search_size_1gb">1 GB or more</string>
+    <plurals name="search_result_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <string name="search_limit_note">Limited to %1$d. Narrow it down to see more</string>
+
+    <!-- storage/NewFile.kt, browser/Dialogs.kt, viewer/EditNameUi.kt -->
+    <string name="new_file_text">New text file</string>
+    <string name="new_file_other">New file…</string>
+    <string name="new_file_title">New file (%1$s)</string>
+    <string name="new_file_default_name">New file</string>
+    <string name="new_file_done">File created</string>
+    <string name="new_file_kind_text">Text</string>
+    <string name="new_file_kind_markdown">Markdown</string>
+    <string name="new_file_kind_csv">CSV (table)</string>
+    <string name="new_file_kind_json">JSON</string>
+    <string name="new_file_kind_html">HTML</string>
+    <string name="new_file_kind_xml">XML</string>
+    <string name="new_file_kind_empty">Empty file (add your own extension)</string>
+    <string name="edit_name_section">File name</string>
+    <string name="edit_name_save_as">Save as…</string>
+    <string name="edit_name_save_as_ok">Save</string>
+    <string name="edit_name_rename">Rename</string>
+    <string name="edit_name_rename_failed">Could not rename</string>
+
+    <!-- geo/ (maps) -->
+    <string name="viewer_map_mode">View as</string>
+    <string name="viewer_map_view">Map</string>
+    <string name="viewer_map_source">Source text</string>
+    <string name="geo_too_big">Too large to show as a map (GeoJSON up to 40 MB)</string>
+    <string name="geo_unknown_format">This is not a map format the app can read</string>
+    <string name="geo_bad_xml">Could not read the XML: %1$s</string>
+    <string name="geo_truncated">Too many points. Showing only the first %1$d</string>
+    <string name="geo_kmz_no_kml">There is no KML inside this KMZ</string>
+    <string name="geo_kml_unsupported">Image overlays and network links are not supported</string>
+    <string name="geo_not_geojson">Could not read this as GeoJSON</string>
+    <string name="geo_crs_warn">The coordinate system (%1$s) may not be WGS84. Positions may look shifted</string>
+    <string name="geo_not_pmtiles">Could not read this as PMTiles</string>
+    <string name="geo_pmtiles_version">PMTiles version %1$d is not supported (only version 3)</string>
+    <string name="geo_empty">There is no data to show on a map</string>
+    <string name="geo_no_random">This storage does not support reading only the needed parts of a file, so it cannot be opened</string>
+    <string name="geo_mbtiles_open">Could not open the MBTiles file</string>
+    <string name="geo_style_failed">Could not draw the background map. Showing it without a background</string>
+    <string name="geo_bg_unavailable">Could not open the default background</string>
+    <string name="geo_info">Info</string>
+    <string name="geo_background">Background</string>
+    <string name="geo_bg_none">No background</string>
+    <string name="geo_bg_default">Default background: %1$s</string>
+    <string name="geo_bg_set_default">Use this map as the default background</string>
+    <string name="geo_bg_default_set">Set as the default background. GPX and similar files will now open on this map</string>
+    <string name="geo_close">Close</string>
+    <string name="geo_kind_track">Track</string>
+    <string name="geo_kind_route">Route</string>
+    <string name="geo_kind_waypoint">Waypoint</string>
+    <string name="geo_kind_shape">Shape</string>
+    <string name="geo_counts">%1$d tracks and routes / %2$d waypoints / %3$d shapes</string>
+    <string name="geo_stat_points">Points: %1$d</string>
+    <string name="geo_stat_distance">Distance: %1$s</string>
+    <string name="geo_stat_climb">Ascent %1$s m / descent %2$s m</string>
+    <string name="geo_stat_ele">Elevation %1$s to %2$s m</string>
+    <string name="geo_stat_start">Start: %1$s</string>
+    <string name="geo_stat_duration">Duration: %1$s</string>
+    <string name="geo_stat_moving">Moving time: %1$s</string>
+    <string name="credit_maplibre_name">MapLibre Native 13.8.0</string>
+    <string name="credit_maplibre_note">Used to draw maps (PMTiles, MBTiles, GPX and more). Includes MapLibre Gestures 0.0.4 (BSD 2-Clause).</string>
+    <string name="credit_maplibre_deps_name">OkHttp 4.12.0, Okio 3.6.0, Timber 5.0.1, JSpecify 1.0.0</string>
+    <string name="credit_maplibre_deps_note">Used by MapLibre. MapLibre GeoJSON 6.0.1 and Turf 6.0.1 are the same (all Apache 2.0).</string>
+    <string name="credit_notosans_name">Noto Sans glyph data</string>
+    <string name="credit_notosans_note">Used for map labels (Protomaps basemaps-assets)</string>
+    <string name="formats_map_group">Maps</string>
+    <string name="formats_map_tiles">Map data</string>
+    <string name="formats_map_tiles_note">View as a background map. For files on a NAS, only the needed parts are read (PMTiles)</string>
+    <string name="formats_map_files">Tracks and map files</string>
+    <string name="formats_map_files_note">View lines, areas and points on a map, with distance and elevation info</string>
+    <string name="geo_tile_format">Map data type: %1$s (%2$s)</string>
+    <string name="geo_tile_zoom">Zoom: %1$d to %2$d</string>
+    <string name="geo_tile_layers">Layers: %1$s</string>
+    <string name="geo_tile_attr">Source: %1$s</string>
+    <string name="geo_log_title">Rendering log (for investigating a missing background)</string>
+    <string name="geo_copy">Copy</string>
+    <string name="geo_copied">Copied</string>
+    <string name="debug_mode_title">Debug mode</string>
+    <string name="debug_mode_sub">While on, records file access, navigation, NAS, maps and errors in detail and shows the latest lines over the screen. The log can be copied</string>
+    <string name="debug_chip_all">Full log</string>
+    <string name="perf_log_f_all">All</string>
+    <string name="perf_log_f_warn">Warnings+</string>
+    <string name="perf_log_f_err">Errors only</string>
+    <string name="perf_log_f_search">Search (type to filter)</string>
+    <string name="perf_log_slot_now">This run</string>
+    <string name="perf_log_slot_prev1">Previous run</string>
+    <string name="perf_log_slot_prev2">Two runs ago</string>
+    <string name="perf_log_count">Showing %1$d of %2$d entries</string>
+    <string name="settings_log_title">Logs and debug</string>
+    <string name="logview_title">Full log</string>
+    <string name="settings_log_sum">%1$d activity log runs · %2$d crash records</string>
+    <string name="log_group_mode">Debug mode</string>
+    <string name="log_overlay_title">Show the log window</string>
+    <string name="log_overlay_sub">While debug mode is on, a small round button appears. Tap it to open a panel with the latest log (you can drag the button)</string>
+    <string name="log_keep_title">Keep the activity log after debug mode is off</string>
+    <string name="log_keep_sub">Records memory, threads and open files every 10 seconds. Useful for finding why the app gets slow</string>
+    <string name="log_group_view">View logs</string>
+    <string name="log_open_perf_title">Full log</string>
+    <string name="log_open_perf_sub">Full screen, with filter and search. Past runs are included (%1$d runs now)</string>
+    <string name="log_group_keep">Storage and clearing</string>
+    <string name="log_keep_note">Keeps up to %1$d lines per run, for the last %2$d runs, on this device (oldest are removed first). Nothing leaves the device.</string>
+    <string name="log_clear_all">Clear all logs</string>
+    <string name="log_clear_all_sub">Clears the activity log and the crash records</string>
+    <string name="log_clear_confirm">This clears the activity log (including past runs) and the crash records. It cannot be undone</string>
+    <string name="log_tab_perf">Activity log</string>
+    <string name="log_tab_crash">Crashes</string>
+    <string name="log_run_n">%1$d runs ago</string>
+    <string name="log_order_new">Newest first</string>
+    <string name="log_order_old">Oldest first</string>
+    <string name="log_loading">Loading…</string>
+    <string name="log_copied">Copied</string>
+    <string name="log_copied_one">Copied this entry</string>
+    <string name="log_save">Save</string>
+    <string name="log_saved">Saved to Downloads: %1$s</string>
+    <string name="log_save_failed">Could not save: %1$s</string>
 </resources>

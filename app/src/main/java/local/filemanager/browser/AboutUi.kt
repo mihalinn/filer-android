@@ -87,6 +87,9 @@ internal object Credits {
             Txt(R.string.about_ui_023),
             "pdfium-notice.txt",
         ),
+        Credit(Txt(R.string.credit_maplibre_name), "BSD 2-Clause", Txt(R.string.credit_maplibre_note), "maplibre-bsd2.txt"),
+        Credit(Txt(R.string.credit_maplibre_deps_name), "Apache License 2.0", Txt(R.string.credit_maplibre_deps_note), "apache-2.0.txt"),
+        Credit(Txt(R.string.credit_notosans_name), "SIL Open Font License 1.1", Txt(R.string.credit_notosans_note), "ofl-notosans.txt"),
         Credit("AndroidSVG 1.4", "Apache License 2.0", null, "apache-2.0.txt"),
         Credit("Bouncy Castle 1.79", Txt(R.string.about_ui_024), null, "bc.txt"),
         Credit(Txt(R.string.about_ui_025), Txt(R.string.about_ui_026), null, "slf4j.txt"),
@@ -102,70 +105,6 @@ internal object Credits {
     )
 }
 
-/**
- * 異常終了の記録の画面。新しい順に 1 件ずつ見せる(日時・種類・内容)。内容はコピーできる。
- * 開いた時点で「見た」ことにする(起動時のお知らせは、同じ記録では 2 度出ない)。「消去」を押したら onCleared を呼ぶ。
- */
-@Composable
-internal fun CrashLogDialog(onCleared: () -> Unit, dismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val pal = LocalPal.current
-    val entries = remember { CrashLog.entries(ctx) }
-    LaunchedEffect(Unit) { CrashLog.markSeen(ctx) }
-    val full = remember(entries) { entries.joinToString("\n\n") { "【${CrashLog.stamp(it.time)}  ${it.kind}】\n${it.body}".trimEnd() } }
-    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
-    var confirm by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(Txt(R.string.about_ui_034)) },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                if (entries.isEmpty()) {
-                    Text(Txt(R.string.about_ui_035), fontSize = 14.sp, color = pal.subText)
-                } else {
-                    Text(
-                        Txt(R.string.about_ui_036),
-                        fontSize = 12.sp, color = pal.subText,
-                    )
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                            Spacer(Modifier.height(0.dp))
-                            entries.forEach { e ->
-                                Column(Modifier.fillMaxWidth().clip(shape).background(pal.surface).border(1.dp, pal.divider, shape).padding(10.dp)) {
-                                    Text(e.kind, fontSize = 14.sp, color = pal.text, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                    Text(CrashLog.stamp(e.time), fontSize = 12.sp, color = pal.subText)
-                                    if (e.body.isNotBlank()) {
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(e.body.trim(), fontSize = 10.sp, lineHeight = 13.sp, fontFamily = FontFamily.Monospace, color = pal.text)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text(Txt(R.string.about_ui_037)) } },
-        dismissButton = {
-            if (entries.isNotEmpty()) {
-                Row {
-                    TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(full)) }) { Text(Txt(R.string.about_ui_038)) }
-                    TextButton(onClick = { confirm = true }) { Text(Txt(R.string.about_ui_039)) }
-                }
-            }
-        },
-    )
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(Txt(R.string.about_ui_040)) },
-            text = { Text(Txt(R.string.about_ui_041)) },
-            confirmButton = { TextButton(onClick = { CrashLog.clear(ctx); onCleared(); dismiss() }) { Text(Txt(R.string.about_ui_042)) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(Txt(R.string.about_ui_043)) } },
-        )
-    }
-}
 /** ライセンスの名前の小さなラベル。 */
 @Composable
 internal fun LicenseTag(text: String) {
@@ -183,7 +122,7 @@ internal fun LicenseDetail(c: Credit) {
     val ctx = LocalContext.current
     val text by produceState(Txt(R.string.about_ui_044), c.textFile) {
         value = withContext(Dispatchers.IO) {
-            runCatching { ctx.assets.open("licenses/${c.textFile}").use { it.readBytes().toString(Charsets.UTF_8) } }
+            runLogged("AboutUi") { ctx.assets.open("licenses/${c.textFile}").use { it.readBytes().toString(Charsets.UTF_8) } }
                 .getOrElse { Txt(R.string.about_ui_045) }
         }
     }

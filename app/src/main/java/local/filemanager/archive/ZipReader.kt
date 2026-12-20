@@ -27,6 +27,10 @@ class ZipReader(private val src: RandomSource) {
 
     val entries: List<Entry> = readEntries()
 
+    private companion object {
+        const val MAX_CD_BYTES = 128L * 1024 * 1024
+    }
+
     private fun readAt(pos: Long, len: Int): ByteArray {
         val b = ByteArray(len)
         var got = 0
@@ -64,6 +68,8 @@ class ZipReader(private val src: RandomSource) {
             throw OpException(Txt(R.string.zip_reader_004))
         }
         if (cdOffset + cdSize > total) throw OpException(Txt(R.string.zip_reader_005))
+        // 目次は 1 件あたり数百バイト。何百MBもあると言うのは壊れているか、メモリを使い切らせる細工
+        if (cdSize > MAX_CD_BYTES) throw OpException(Txt(R.string.zip_reader_005))
         val cd = readAt(cdOffset, cdSize.toInt())
         val raws = ArrayList<Raw>(count)
         var p = 0
@@ -130,7 +136,19 @@ class ZipReader(private val src: RandomSource) {
             8 -> {
                 val inflater = Inflater(true)
                 // 生の Deflate は、最後にもう1バイト足さないと読み終われない実装があるので、1バイト足す
+                // 目次に書かれた大きさより多く出てくるものは、壊れているか圧縮爆弾(小さな ZIP が何十GBにもなる細工)。端末の空きを使い切る前に止める
                 object : InflaterInputStream(RangeStream(src, dataStart, e.compressedSize, padByte = true), inflater, 64 * 1024) {
+                    private var produced = 0L
+
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        val n = super.read(b, off, len)
+                        if (n > 0) {
+                            produced += n
+                            if (produced > e.size) throw IOException(Txt(R.string.zip_reader_013, e.name))
+                        }
+                        return n
+                    }
+
                     override fun close() {
                         try {
                             super.close()

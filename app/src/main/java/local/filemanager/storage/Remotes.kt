@@ -30,7 +30,7 @@ data class RemoteConfig(
 }
 
 /** パスワードは端末の Keystore の鍵で暗号化して保存する(アプリ外には出ない)。 */
-private object Secrets {
+internal object Secrets {
     private const val ALIAS = "filer_remote_key"
 
     private fun key(): SecretKey {

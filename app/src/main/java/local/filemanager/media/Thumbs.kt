@@ -64,9 +64,11 @@ object Thumbs {
                 else -> null
             }
         } catch (e: Throwable) {
+            // 作れなかったものは、アイコンのまま。理由は(デバッグモードでは)残す
+            DebugMode.warn("サムネイル", "作れなかった ${item.name} ${item.size}バイト", e)
             null
         } ?: return null
-        runCatching {
+        runLogged("Thumbs") {
             file.outputStream().use { bmp.compress(if (model) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, it) }
             if (writes.incrementAndGet() % 40 == 0) trim(dir, CACHE_LIMIT_BYTES)
         }

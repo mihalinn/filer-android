@@ -54,7 +54,7 @@ object Drawio {
     /** 図面全体(複数ページ)。読めなければ null。 */
     fun parse(text: String): List<Page>? {
         return try {
-            val root = documentOf(text.removePrefix("﻿")) ?: return null
+            val root = documentOf(text.removePrefix("\uFEFF")) ?: return null
             val models = ArrayList<Pair<String, Element>>()
             when (root.tagName) {
                 "mxfile" -> {
@@ -84,10 +84,10 @@ object Drawio {
             "http://xml.org/sax/features/external-general-entities" to false,
             "http://xml.org/sax/features/external-parameter-entities" to false,
         )) {
-            runCatching { f.setFeature(k, v) }
+            runCatching { f.setFeature(k, v) } // Android の解析器は、一部の設定を持たない(失敗が普通)
         }
-        runCatching { f.isXIncludeAware = false }
-        runCatching { f.isExpandEntityReferences = false }
+        runLogged("Drawio") { f.isXIncludeAware = false }
+        runLogged("Drawio") { f.isExpandEntityReferences = false }
         val b = f.newDocumentBuilder()
         return b.parse(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8))).documentElement
     }

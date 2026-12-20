@@ -30,8 +30,10 @@ class Ole2(private val d: ByteArray) {
             if (s >= 0) fatSectors.add(s)
         }
         var difat = i32(68)
-        var guard = 0
-        while (difat >= 0 && guard++ < 100_000) {
+        // 壊れた(鎖が輪になった)ファイルで、同じ所を延々と読んでメモリを使い切らないよう、同じ場所は 2 度読まず、数はファイルの大きさまでにする
+        val maxSectors = d.size / sectorSize + 1
+        val seenDifat = HashSet<Int>()
+        while (difat >= 0 && seenDifat.add(difat) && seenDifat.size <= maxSectors) {
             val off = sectorOffset(difat)
             if (off < 0 || off + sectorSize > d.size) break
             val per = sectorSize / 4 - 1
@@ -67,9 +69,9 @@ class Ole2(private val d: ByteArray) {
 
         val mf = ArrayList<Int>()
         var ms = i32(60)
-        var g2 = 0
         val chain = ArrayList<Int>()
-        while (ms >= 0 && ms < fat.size && g2++ < 1_000_000) {
+        val seenMini = HashSet<Int>()
+        while (ms >= 0 && ms < fat.size && seenMini.add(ms) && chain.size <= maxSectors) {
             chain.add(ms)
             ms = fat[ms]
         }
@@ -106,7 +108,11 @@ class Ole2(private val d: ByteArray) {
         var s = start
         var count = 0
         val limit = if (size < 0) Long.MAX_VALUE else size
+        val seen = java.util.BitSet()
         while (s >= 0 && s < fat.size && out.size() < limit && count++ < 4_000_000) {
+            // 鎖が輪になっていたら、そこで終わりにする(同じ所を何度も足して、メモリを使い切らないように)
+            if (seen.get(s)) break
+            seen.set(s)
             val off = sectorOffset(s)
             if (off < 0 || off >= d.size) break
             val n = minOf(sectorSize, d.size - off)

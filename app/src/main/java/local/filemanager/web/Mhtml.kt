@@ -15,7 +15,7 @@ class MhtPart(
 
     /** 文字として読むもの(HTML・CSS・JS など)の文字列。文字コードの指定が無ければ、中身から見分ける。 */
     fun text(): String {
-        val cs = charset?.let { runCatching { Charset.forName(it) }.getOrNull() }
+        val cs = charset?.let { runLogged("Mhtml") { Charset.forName(it) }.getOrNull() }
         return if (cs != null) String(body, cs).removePrefix("\uFEFF") else TextDecode.decode(body, false).text
     }
 }
@@ -122,7 +122,7 @@ object Mhtml {
         // 隣り合う符号化された語の間の空白は、取り除く
         val joined = s.replace(Regex("(\\?=)\\s+(=\\?)"), "$1$2")
         return word.replace(joined) { m ->
-            val cs = runCatching { Charset.forName(m.groupValues[1]) }.getOrDefault(Charsets.UTF_8)
+            val cs = runLogged("Mhtml") { Charset.forName(m.groupValues[1]) }.getOrDefault(Charsets.UTF_8)
             val bytes = if (m.groupValues[2].equals("B", ignoreCase = true)) decodeBase64(m.groupValues[3].toByteArray(Charsets.ISO_8859_1)) else decodeQp(m.groupValues[3].replace('_', ' ').toByteArray(Charsets.ISO_8859_1), false)
             String(bytes, cs)
         }

@@ -129,12 +129,12 @@ class TransferService : Service() {
 
     /** 画面が消えてスリープしても、ダウンロードやコピーが止まらず NAS との通信も切れないようにする。 */
     private fun acquireLocks() {
-        runCatching {
+        runLogged("TransferService") {
             wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "filer:transfer")
                 .apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
         }
-        runCatching {
+        runLogged("TransferService") {
             @Suppress("DEPRECATION")
             wifi = applicationContext.getSystemService(WifiManager::class.java)
                 .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "filer:transfer")
@@ -186,7 +186,7 @@ class TransferService : Service() {
 
         /** アプリが見えていないときに終わった処理を、通知で知らせる。 */
         internal fun postResult(ctx: Context, id: Int, text: String, installUpdate: Boolean) {
-            runCatching {
+            runLogged("TransferService") {
                 ensureChannels(ctx)
                 ctx.getSystemService(NotificationManager::class.java).notify(id, resultNotification(ctx, text, installUpdate))
             }

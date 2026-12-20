@@ -16,6 +16,22 @@ import org.xml.sax.helpers.DefaultHandler
 /** 色が無い頂点の目印 */
 internal const val NO_COLOR = 0
 
+/**
+ * 数字を読む(読めなければ null)。結果は String.toFloatOrNull と同じ。
+ * Kotlin の toFloatOrNull は、呼ぶたびに正規表現の照合(Android では ICU のネイティブ領域)を作る。
+ * 頂点が何百万もある 3D の読み込みで、ネイティブのメモリを使い切って落ちた(2026-12-16)ので、こちらを使う。
+ */
+internal fun parseFloatOrNull(s: String?): Float? {
+    if (s == null) return null
+    return try { java.lang.Float.parseFloat(s) } catch (e: NumberFormatException) { null }
+}
+
+/** parseFloatOrNull の Double 版(String.toDoubleOrNull と同じ結果)。 */
+internal fun parseDoubleOrNull(s: String?): Double? {
+    if (s == null) return null
+    return try { java.lang.Double.parseDouble(s) } catch (e: NumberFormatException) { null }
+}
+
 /** 三角形(または点)を集めて Mesh にする。座標は Z が上。Y が上の形式(OBJ)は yUp = true で起こし直す。 */
 internal class MeshBuilder(private val yUp: Boolean = false, private val maxVertices: Int = MAX_VERTICES) {
     private var pos = FloatArray(3 * 3 * 4096)
@@ -144,14 +160,14 @@ object MeshFormats {
                 val st = StringTokenizer(line, " \t", false)
                 st.nextToken()
                 if (st.countTokens() < 3) continue
-                val x = st.nextToken().toFloatOrNull() ?: Float.NaN
-                val y = st.nextToken().toFloatOrNull() ?: Float.NaN
-                val z = st.nextToken().toFloatOrNull() ?: Float.NaN
+                val x = parseFloatOrNull(st.nextToken()) ?: Float.NaN
+                val y = parseFloatOrNull(st.nextToken()) ?: Float.NaN
+                val z = parseFloatOrNull(st.nextToken()) ?: Float.NaN
                 var color = NO_COLOR
                 if (st.countTokens() >= 3) {
-                    val r = st.nextToken().toFloatOrNull()
-                    val g = st.nextToken().toFloatOrNull()
-                    val bl = st.nextToken().toFloatOrNull()
+                    val r = parseFloatOrNull(st.nextToken())
+                    val g = parseFloatOrNull(st.nextToken())
+                    val bl = parseFloatOrNull(st.nextToken())
                     if (r != null && g != null && bl != null) {
                         color = if (r > 1f || g > 1f || bl > 1f) rgb(r / 255f, g / 255f, bl / 255f) else rgb(r, g, bl)
                         anyColor = true
@@ -226,9 +242,9 @@ object MeshFormats {
             val l = next() ?: throw OpException(Txt(R.string.mesh_formats_014))
             val st = StringTokenizer(l)
             if (st.countTokens() < 3) throw OpException(Txt(R.string.mesh_formats_015))
-            xs[i * 3] = st.nextToken().toFloatOrNull() ?: Float.NaN
-            xs[i * 3 + 1] = st.nextToken().toFloatOrNull() ?: Float.NaN
-            xs[i * 3 + 2] = st.nextToken().toFloatOrNull() ?: Float.NaN
+            xs[i * 3] = parseFloatOrNull(st.nextToken()) ?: Float.NaN
+            xs[i * 3 + 1] = parseFloatOrNull(st.nextToken()) ?: Float.NaN
+            xs[i * 3 + 2] = parseFloatOrNull(st.nextToken()) ?: Float.NaN
             if (hasColor && st.countTokens() >= 3) {
                 cs[i] = offColor(st)
                 anyColor = true
@@ -267,7 +283,7 @@ object MeshFormats {
 
     /** 3 つ(または 4 つ)の数を色にする。すべて 1 以下の小数なら 0〜1、そうでなければ 0〜255 とみなす。 */
     private fun offColor(st: StringTokenizer): Int {
-        val v = FloatArray(3) { st.nextToken().toFloatOrNull() ?: 0f }
+        val v = FloatArray(3) { parseFloatOrNull(st.nextToken()) ?: 0f }
         val unit = v.all { it <= 1f } && v.any { it.toString().contains('.') }
         return if (unit) rgb(v[0], v[1], v[2]) else rgb(v[0] / 255f, v[1] / 255f, v[2] / 255f)
     }
@@ -295,7 +311,7 @@ object MeshFormats {
                 while (c >= 0 && c <= 32) c = input.read()
                 if (c < 0) throw OpException(Txt(R.string.mesh_formats_017))
                 while (c > 32) { sb.append(c.toChar()); c = input.read() }
-                return sb.toString().toDoubleOrNull() ?: Double.NaN
+                return parseDoubleOrNull(sb.toString()) ?: Double.NaN
             }
             val n = plySize[type]
             bb.clear()
@@ -482,8 +498,16 @@ object MeshFormats {
             val IDENTITY get() = Affine3(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0))
             fun parse(s: String?): Affine3 {
                 if (s == null) return IDENTITY
-                val v = s.trim().split(Regex("\\s+")).mapNotNull { it.toDoubleOrNull() }
-                return if (v.size == 12) Affine3(v.toDoubleArray()) else IDENTITY
+                // 数が多い 3MF では何万回も呼ばれるので、正規表現は使わない(parseFloatOrNull と同じ理由)
+                val v = DoubleArray(12)
+                var n = 0
+                val st = java.util.StringTokenizer(s)
+                while (st.hasMoreTokens()) {
+                    val d = try { java.lang.Double.parseDouble(st.nextToken()) } catch (e: NumberFormatException) { continue }
+                    if (n < 12) v[n] = d
+                    n++
+                }
+                return if (n == 12) Affine3(v) else IDENTITY
             }
         }
     }
@@ -600,9 +624,9 @@ object MeshFormats {
                     }
                     "vertex" -> cur?.let { o ->
                         if (o.nv * 3 + 3 > o.xyz.size) o.xyz = o.xyz.copyOf(maxOf(o.xyz.size * 2, 3 * 1024))
-                        o.xyz[o.nv * 3] = a.getValue("x")?.toFloatOrNull() ?: 0f
-                        o.xyz[o.nv * 3 + 1] = a.getValue("y")?.toFloatOrNull() ?: 0f
-                        o.xyz[o.nv * 3 + 2] = a.getValue("z")?.toFloatOrNull() ?: 0f
+                        o.xyz[o.nv * 3] = parseFloatOrNull(a.getValue("x")) ?: 0f
+                        o.xyz[o.nv * 3 + 1] = parseFloatOrNull(a.getValue("y")) ?: 0f
+                        o.xyz[o.nv * 3 + 2] = parseFloatOrNull(a.getValue("z")) ?: 0f
                         o.nv++
                     }
                     "triangle" -> cur?.let { o ->

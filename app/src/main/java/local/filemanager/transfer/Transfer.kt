@@ -81,7 +81,8 @@ object Transfer {
         srcFs: Fs, src: FileItem, dstFs: Fs, dstDir: String,
         check: () -> Unit = {}, progress: Progress? = null, overwrite: Boolean = false,
     ): String {
-        if (srcFs.isLocal && dstFs.isLocal) return FileOps.copy(File(src.path), File(dstDir), check, progress, overwrite).path
+        DebugMode.d("コピー") { "開始 ${src.name}(${if (src.isDir) "フォルダ" else "${src.size}バイト"}) ${srcFs.id} → ${dstFs.id}:$dstDir 上書き=$overwrite" }
+        if (srcFs.isLocal && dstFs.isLocal) return DebugMode.timed("コピー", { "端末内 ${src.name}" }) { FileOps.copy(File(src.path), File(dstDir), check, progress, overwrite).path }
         if (srcFs.id == dstFs.id && src.isDir && isUnder(src.path, dstDir)) {
             throw OpException(Txt(R.string.transfer_001, src.name))
         }
@@ -116,8 +117,10 @@ object Transfer {
             val ex = if (overwrite) dstFs.stat(dst) else null
             if (ex != null && ex.isDir) throw OpException(Txt(R.string.transfer_005, src.name))
             progress?.begin(src.path, dst)
-            writeAtomically(dstFs, dst, replace = ex != null) { w ->
-                srcFs.open(src.path).use { i -> dstFs.create(w).use { o -> pump(i, o, check, progress) } }
+            DebugMode.timed("コピー", { "ファイル ${src.name} ${src.size}バイト" }) {
+                writeAtomically(dstFs, dst, replace = ex != null) { w ->
+                    srcFs.open(src.path).use { i -> dstFs.create(w).use { o -> pump(i, o, check, progress) } }
+                }
             }
             if (dstFs.isLocal) File(dst).setLastModified(src.modified)
         }
@@ -127,7 +130,8 @@ object Transfer {
         srcFs: Fs, src: FileItem, dstFs: Fs, dstDir: String,
         check: () -> Unit = {}, progress: Progress? = null, overwrite: Boolean = false,
     ): String {
-        if (srcFs.isLocal && dstFs.isLocal) return FileOps.move(File(src.path), File(dstDir), check, progress, overwrite).path
+        DebugMode.d("移動") { "開始 ${src.name}(${if (src.isDir) "フォルダ" else "${src.size}バイト"}) ${srcFs.id} → ${dstFs.id}:$dstDir 上書き=$overwrite" }
+        if (srcFs.isLocal && dstFs.isLocal) return DebugMode.timed("移動", { "端末内 ${src.name}" }) { FileOps.move(File(src.path), File(dstDir), check, progress, overwrite).path }
         if (srcFs.id == dstFs.id) {
             if (srcFs.parent(src.path)?.trimEnd('/') == dstDir.trimEnd('/')) {
                 throw OpException(Txt(R.string.transfer_006, src.name))
@@ -148,10 +152,10 @@ object Transfer {
                             return target
                         }
                     } catch (e: Exception) {
-                        runCatching { if (!dstFs.exists(target)) dstFs.moveInside(backup, target) }
+                        runLogged("Transfer") { if (!dstFs.exists(target)) dstFs.moveInside(backup, target) }
                         throw e
                     }
-                    runCatching { if (!dstFs.exists(target)) dstFs.moveInside(backup, target) }
+                    runLogged("Transfer") { if (!dstFs.exists(target)) dstFs.moveInside(backup, target) }
                 }
                 // フォルダ同士はまとめるので、下のコピー+削除で行う
             }
@@ -222,7 +226,7 @@ object Transfer {
     /** ZIP 以外の書庫(7z・RAR・tar 系・gz など)を、同じ場所の「拡張子を除いた名前」のフォルダに展開する。tmpDir は RAR の一時コピー用。 */
     fun extractArchive(fs: Fs, item: FileItem, tmpDir: java.io.File, check: () -> Unit = {}, progress: Progress? = null): String =
         ArchiveOpener.open(fs, item, tmpDir).use { h ->
-            extractAll(fs, item, Archives.baseName(item.name), h.source.entries, { h.source.open(it) }, check, progress)
+            extractAll(fs, item, Archives.baseName(item.name), h.source.entries, h.source.sequentialOpener(), check, progress)
         }
 
     private fun extractAll(
@@ -305,9 +309,15 @@ object Transfer {
         return Stats(files, folders, bytes)
     }
 
-    fun search(fs: Fs, root: String, query: String, showHidden: Boolean, limit: Int, check: () -> Unit = {}): List<FileItem> {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) return emptyList()
+    fun search(fs: Fs, root: String, query: String, showHidden: Boolean, limit: Int, check: () -> Unit = {}): List<FileItem> =
+        search(fs, root, SearchSpec.of(query), showHidden, limit, check)
+
+    /** 名前・種類・更新日・大きさで探す。条件が何もなければ空。 */
+    fun search(
+        fs: Fs, root: String, spec: SearchSpec, showHidden: Boolean, limit: Int,
+        check: () -> Unit = {}, now: Long = System.currentTimeMillis(),
+    ): List<FileItem> {
+        if (spec.isEmpty) return emptyList()
         val out = ArrayList<FileItem>()
         fun walk(dir: String, depth: Int) {
             check()
@@ -315,7 +325,7 @@ object Transfer {
             for (c in children) {
                 if (out.size >= limit) return
                 if (!showHidden && c.name.startsWith(".")) continue
-                if (c.name.lowercase().contains(q)) out.add(c)
+                if (spec.matches(c, now)) out.add(c)
                 if (c.isDir && depth < MAX_DEPTH) walk(c.path, depth + 1)
             }
         }

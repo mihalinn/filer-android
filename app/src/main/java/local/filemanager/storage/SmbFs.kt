@@ -36,6 +36,7 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
         }
         share?.takeIf { it.isConnected }?.let { return it }
         closeQuietly()
+        DebugMode.d("NAS") { "接続を作る host=${cfg.host}:${cfg.port} share=${cfg.share} user=${if (cfg.user.isBlank()) "(ゲスト)" else "あり"}" }
         ensureBouncyCastle()
         val c = SMBClient(
             SmbConfig.builder()
@@ -55,8 +56,10 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
                 ?: throw OpException(Txt(R.string.smb_fs_001, cfg.share))
             client = c
             share = disk
+            DebugMode.d("NAS") { "接続できた ${cfg.host}" }
             disk
         } catch (e: Exception) {
+            DebugMode.error("NAS", "接続に失敗 ${cfg.host}", e)
             runCatching { c.close() }
             throw translate(e)
         }
@@ -117,6 +120,13 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
         else -> OpException(Txt(R.string.smb_fs_010, cfg.host, e.message ?: e.javaClass.simpleName))
     }
 
+    /**
+     * 読み書きの途中で、呼んだスレッドが「やめて」と言われた(interrupt された)ためのエラーか。
+     * 動画のシークで、再生エンジンが前の読み込みを中止するときがそれ。接続が壊れたのではないので、接続は閉じない
+     * (閉じると、シーク先を読み始めた別の読み込みまで巻き込んで失敗し、再生エラーになる)。
+     */
+    private fun isInterrupt(e: Throwable): Boolean = causedByInterrupt(e)
+
     /** 通信が切れていたら1回だけつなぎ直して再実行する。認証や権限のエラーは再試行しない。 */
     private fun <T> op(block: (DiskShare) -> T): T {
         var last: Exception? = null
@@ -131,20 +141,27 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
             } catch (e: SMBApiException) {
                 throw translate(e)
             } catch (e: Exception) {
+                if (isInterrupt(e)) {
+                    Thread.interrupted()
+                    throw java.io.InterruptedIOException(e.message)
+                }
                 last = e
+                DebugMode.error("NAS", "通信が失敗(つなぎ直して再試行します)", e)
                 closeIfEpoch(seen)
             }
         }
         throw translate(last!!)
     }
 
-    override fun list(path: String): List<FileItem>? = op { sh ->
-        sh.list(rel(path))
-            .filter { it.fileName != "." && it.fileName != ".." }
-            .map {
-                val dir = (it.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
-                FileItem(child(path, it.fileName), it.fileName, dir, if (dir) 0L else it.endOfFile, it.lastWriteTime.toEpochMillis())
-            }
+    override fun list(path: String): List<FileItem>? = DebugMode.timed("NAS", { "一覧 $path" }, { "${it?.size ?: 0} 件" }) {
+        op { sh ->
+            sh.list(rel(path))
+                .filter { it.fileName != "." && it.fileName != ".." }
+                .map {
+                    val dir = (it.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
+                    FileItem(child(path, it.fileName), it.fileName, dir, if (dir) 0L else it.endOfFile, it.lastWriteTime.toEpochMillis())
+                }
+        }
     }
 
     override fun stat(path: String): FileItem? = op { sh ->
@@ -161,11 +178,13 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
         r.isEmpty() || sh.fileExists(r) || sh.folderExists(r)
     }
 
-    override fun mkdir(path: String) = op { sh -> sh.mkdir(rel(path)) }
+    override fun mkdir(path: String) = DebugMode.timed("NAS", { "フォルダ作成 $path" }) { op { sh -> sh.mkdir(rel(path)) } }
 
-    override fun delete(path: String) = op { sh ->
-        val r = rel(path)
-        if (sh.folderExists(r)) sh.rmdir(r, true) else sh.rm(r)
+    override fun delete(path: String) = DebugMode.timed("NAS", { "削除 $path" }) {
+        op { sh ->
+            val r = rel(path)
+            if (sh.folderExists(r)) sh.rmdir(r, true) else sh.rm(r)
+        }
     }
 
     override fun rename(path: String, newName: String): String {
@@ -176,15 +195,19 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
         return dst
     }
 
-    override fun moveInside(src: String, dst: String): Boolean = op { sh ->
-        val s = rel(src)
-        val d = rel(dst)
-        if (sh.fileExists(d) || sh.folderExists(d)) throw OpException(Txt(R.string.smb_fs_012))
-        val options = if (sh.folderExists(s)) EnumSet.of(SMB2CreateOptions.FILE_DIRECTORY_FILE)
-        else EnumSet.noneOf(SMB2CreateOptions::class.java)
-        sh.open(s, EnumSet.of(AccessMask.DELETE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, options)
-            .use { it.rename(d) }
-        true
+    override fun moveInside(src: String, dst: String): Boolean = DebugMode.timed("NAS", { "移動(rename) $src → $dst" }) {
+        op { sh ->
+            val s = rel(src)
+            val d = rel(dst)
+            // NAS は大文字・小文字を区別しないので、大文字小文字だけの変更(abc → ABC)は「同じ名前がある」ではない
+            val caseOnly = s != d && s.equals(d, ignoreCase = true)
+            if (!caseOnly && (sh.fileExists(d) || sh.folderExists(d))) throw OpException(Txt(R.string.smb_fs_012))
+            val options = if (sh.folderExists(s)) EnumSet.of(SMB2CreateOptions.FILE_DIRECTORY_FILE)
+            else EnumSet.noneOf(SMB2CreateOptions::class.java)
+            sh.open(s, EnumSet.of(AccessMask.DELETE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, options)
+                .use { it.rename(d) }
+            true
+        }
     }
 
     /**
@@ -192,9 +215,10 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
      * (smbj 標準の入力ストリームは 1MB ずつ先読みするため、細い回線では止まったように見えることがあった)
      */
     override fun open(path: String): InputStream {
+        DebugMode.d("NAS") { "読み取りで開く $path" }
         var file: SmbFile? = openForRead(path)
         var seen = currentEpoch()
-        active.incrementAndGet()
+        active.incrementAndGet().also { smbOpenHandles.incrementAndGet() }
         val fileLock = Any()
         // 先読みのスレッドからも呼ばれる
         fun fileNow(): SmbFile = synchronized(fileLock) { file ?: openForRead(path).also { file = it; seen = currentEpoch() } }
@@ -211,7 +235,7 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
             onClose = {
                 ahead.close()
                 synchronized(fileLock) { runCatching { file?.close() } }
-                if (closedOnce.compareAndSet(false, true)) active.decrementAndGet()
+                if (closedOnce.compareAndSet(false, true)) active.decrementAndGet().also { smbOpenHandles.decrementAndGet() }
             },
         )
     }
@@ -228,6 +252,7 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
      * 閉じるときに、全部書き終わるのを待つ。
      */
     override fun create(path: String): OutputStream {
+        DebugMode.d("NAS") { "書き込みで開く $path" }
         var file: SmbFile? = op { sh ->
             sh.openFile(
                 rel(path), EnumSet.of(AccessMask.GENERIC_WRITE), EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
@@ -235,7 +260,7 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
             )
         }
         var seen = currentEpoch()
-        active.incrementAndGet()
+        active.incrementAndGet().also { smbOpenHandles.incrementAndGet() }
         val fileLock = Any()
         // 書き込みのスレッドから同時に呼ばれる
         fun fileNow(): SmbFile = synchronized(fileLock) {
@@ -258,7 +283,7 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
             },
             onClose = {
                 synchronized(fileLock) { runCatching { file?.close() } }
-                if (closedOnce.compareAndSet(false, true)) active.decrementAndGet()
+                if (closedOnce.compareAndSet(false, true)) active.decrementAndGet().also { smbOpenHandles.decrementAndGet() }
             },
         )
     }
@@ -274,24 +299,52 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
         info.totalSpace to info.freeSpace
     }
 
-    override fun openRandom(path: String): RandomSource? = op { sh ->
-        val f = sh.openFile(
-            rel(path), EnumSet.of(AccessMask.GENERIC_READ), null,
-            SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null,
-        )
-        val length = f.fileInformation.standardInformation.endOfFile
-        active.incrementAndGet()
+    override fun openRandom(path: String): RandomSource? {
+        DebugMode.d("NAS") { "部分読み取りで開く $path" }
+        var f: SmbFile = openForRead(path)
+        var seen = currentEpoch()
+        // 大きさを聞くのに失敗したとき、開いた口を残さない
+        val length = try {
+            f.fileInformation.standardInformation.endOfFile
+        } catch (e: Exception) {
+            runCatching { f.close() }
+            throw translate(e)
+        }
+        active.incrementAndGet().also { smbOpenHandles.incrementAndGet() }
         val closedOnce = java.util.concurrent.atomic.AtomicBoolean()
-        object : RandomSource {
+        return object : RandomSource {
             override val size = length
-            override fun readAt(pos: Long, buf: ByteArray, off: Int, len: Int): Int = synchronized(f) {
-                val n = f.read(buf, pos, off, len)
-                if (n <= 0) -1 else n
+
+            /** 裏に回ったあとなどで接続が切れていたら、つなぎ直して開き直し、同じ場所から読み直す(地図の表示が途中で止まらないように)。 */
+            override fun readAt(pos: Long, buf: ByteArray, off: Int, len: Int): Int = synchronized(this) {
+                var attempt = 0
+                while (true) {
+                    try {
+                        val n = f.read(buf, pos, off, len)
+                        return if (n <= 0) -1 else n
+                    } catch (e: Exception) {
+                        if (isInterrupt(e)) {
+                            // 中止された読み込み。接続は壊さずに終わる(あとで close が呼ばれるので、旗は下ろしておく)
+                            Thread.interrupted()
+                            throw java.io.InterruptedIOException(e.message)
+                        }
+                        if (attempt >= 2) throw translate(e)
+                        attempt++
+                        DebugMode.error("NAS", "部分読み取りが失敗(開き直して再試行 $attempt)", e)
+                        runCatching { f.close() }
+                        closeIfEpoch(seen)
+                        f = openForRead(path)
+                        seen = currentEpoch()
+                    }
+                }
+                -1
             }
 
             override fun close() {
-                runCatching { f.close() }
-                if (closedOnce.compareAndSet(false, true)) active.decrementAndGet()
+                // 閉じるときも NAS に知らせる通信が走る。画面のスレッドから呼ばれたら、裏のスレッドで閉じる(画面を止めない)
+                val closeIt = { synchronized(this) { runCatching { f.close() } }; Unit }
+                if (Thread.currentThread().name == "main") Thread(closeIt, "filer-smb-close").apply { isDaemon = true }.start() else closeIt()
+                if (closedOnce.compareAndSet(false, true)) active.decrementAndGet().also { smbOpenHandles.decrementAndGet() }
             }
         }
     }
@@ -326,4 +379,15 @@ class SmbFs(val cfg: RemoteConfig) : Fs {
             }
         }
     }
+}
+
+/** 原因をたどって、interrupt(やめて、と言われたこと)によるエラーかを調べる。SMB のライブラリは InterruptedException を何重かに包んで投げる。 */
+internal fun causedByInterrupt(e: Throwable): Boolean {
+    var t: Throwable? = e
+    var n = 0
+    while (t != null && n++ < 10) {
+        if (t is InterruptedException || t is java.io.InterruptedIOException) return true
+        t = t.cause
+    }
+    return false
 }

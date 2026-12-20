@@ -9,7 +9,7 @@ object Json {
 
     /** 読めなければ OpException。 */
     fun parse(text: String): Any? {
-        val p = Parser(text.removePrefix("﻿"))
+        val p = Parser(text.removePrefix("\uFEFF"))
         try {
             p.ws()
             val v = p.value(0)

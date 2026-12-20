@@ -16,14 +16,17 @@ interface Shim {
 
 object Shims {
     private val bdavExt = setOf("m2ts", "mts")
+    private val tsExt = setOf("ts")
     private val aiffExt = setOf("aif", "aiff", "aifc")
     private val cafExt = setOf("caf")
 
     /** 変換が要りそうな名前か(開いて中を見る前の、名前だけでの判断)。 */
-    fun needed(name: String): Boolean = FileOps.extensionOf(name).let { it in bdavExt || it in aiffExt || it in cafExt }
+    fun needed(name: String): Boolean = FileOps.extensionOf(name).let { it in bdavExt || it in tsExt || it in aiffExt || it in cafExt }
 
     fun detect(name: String, src: RandomSource): Shim? = when (FileOps.extensionOf(name)) {
-        in bdavExt -> Bdav.detect(src)
+        // 録画の TS は、時刻(PCR)の間隔が長いと再生エンジンが長さを読めず、シークもできなくなる。読む範囲を整えて渡す(TsWindow)
+        in bdavExt -> (Bdav.detect(src) ?: PlainTs.detect(src))?.let { TsWindow.wrap("$name|${it.size}", it) }
+        in tsExt -> PlainTs.detect(src)?.let { TsWindow.wrap("$name|${it.size}", it) }
         in aiffExt -> AiffWav.detect(src)
         in cafExt -> Caf.detect(src)
         else -> null
@@ -94,6 +97,146 @@ class Bdav private constructor(private val src: RandomSource) : Shim {
             val bdav = b[4] == 0x47.toByte() && b[196] == 0x47.toByte() && b[388] == 0x47.toByte()
             val plain = b[0] == 0x47.toByte() && b[188] == 0x47.toByte()
             return if (bdav && !plain) Bdav(src) else null
+        }
+    }
+}
+
+/** 188 バイト単位の普通の TS(そのまま読める)。端の半端な分は切り捨てる。 */
+class PlainTs private constructor(private val src: RandomSource) : Shim {
+    override val size: Long = src.size / 188 * 188
+
+    override fun reader(start: Long, length: Long): ShimReader = ChunkedReader(src, start, minOf(length, size - start).coerceAtLeast(0L))
+
+    companion object {
+        /** 先頭から 188 バイトおきに 0x47 が 3 つ続けば TS とみなす。 */
+        fun detect(src: RandomSource): PlainTs? {
+            if (src.size < 188 * 3) return null
+            val b = ByteArray(188 * 2 + 1)
+            if (Shims.readFully(src, 0, b, b.size) < b.size) return null
+            return if (b[0] == 0x47.toByte() && b[188] == 0x47.toByte() && b[376] == 0x47.toByte()) PlainTs(src) else null
+        }
+    }
+}
+
+/**
+ * 再生エンジン(media3)は、TS の長さを「先頭と末尾それぞれ 600 パケット(約 110KB)の中の PCR(時刻)」から求める。
+ * 高いビットレートの放送録画は PCR の間隔が 150KB 以上あり、末尾にひとつも入らないことがある。
+ * すると長さが分からず、シークも 10 秒送りもできない。そこで、最後の PCR の直後までを「ファイルの終わり」として見せる
+ * (失うのは最後の 0.1 秒ほど)。先頭も同じで、最初の PCR が遠いときは手前を読み飛ばす。
+ * 判断に使う PCR の PID は、PAT → PMT をたどって求める。分からなければ何もしない。
+ */
+class TsWindow private constructor(private val base: Shim, private val startPkt: Long, private val endPkt: Long) : Shim {
+    override val size: Long = (endPkt - startPkt) * PKT
+
+    override fun reader(start: Long, length: Long): ShimReader =
+        base.reader(startPkt * PKT + start, minOf(length, size - start).coerceAtLeast(0L))
+
+    companion object {
+        private const val PKT = 188
+
+        /** 再生エンジンが見る範囲(600 パケット = 112,800 バイト)に収めたい距離。余裕を見て短くしておく。 */
+        const val SAFE_BYTES = 100_000
+
+        private const val HEAD_PACKETS = 5000
+        private const val TAIL_PACKETS = 22000
+
+        /** 名前と大きさ → [始まりのパケット番号, 終わりのパケット番号(含まない)]。一度調べたら覚えておく(シークのたびに開き直すため)。 */
+        private val cache = object : LinkedHashMap<String, LongArray>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LongArray>?): Boolean = size > 32
+        }
+
+        fun wrap(key: String, base: Shim): Shim {
+            val r = synchronized(cache) { cache[key] } ?: runCatching { compute(base) }.getOrDefault(longArrayOf(0, base.size / PKT))
+                .also { synchronized(cache) { cache[key] = it } }
+            return if (r[0] == 0L && r[1] == base.size / PKT) base else TsWindow(base, r[0], r[1])
+        }
+
+        private fun Shim.readRange(pos: Long, len: Int): ByteArray {
+            val out = ByteArray(len)
+            val r = reader(pos, len.toLong())
+            var got = 0
+            while (got < len) {
+                val n = r.read(out, got, len - got)
+                if (n <= 0) break
+                got += n
+            }
+            return if (got == len) out else out.copyOf(got)
+        }
+
+        private fun pid(d: ByteArray, o: Int) = ((d[o + 1].toInt() and 0x1F) shl 8) or (d[o + 2].toInt() and 0xFF)
+
+        private fun hasPcr(d: ByteArray, o: Int): Boolean {
+            val afc = (d[o + 3].toInt() shr 4) and 3
+            return afc and 2 != 0 && (d[o + 4].toInt() and 0xFF) >= 7 && (d[o + 5].toInt() and 0x10) != 0
+        }
+
+        /** パケットの中身(ペイロード)の始まり。無ければ -1。 */
+        private fun payload(d: ByteArray, o: Int): Int {
+            val afc = (d[o + 3].toInt() shr 4) and 3
+            if (afc and 1 == 0) return -1
+            val p = if (afc and 2 != 0) o + 5 + (d[o + 4].toInt() and 0xFF) else o + 4
+            return if (p < o + PKT) p else -1
+        }
+
+        /** 先頭付近の PAT → PMT から、PCR を運ぶ PID を求める。 */
+        private fun findPcrPid(d: ByteArray, n: Int): Int {
+            var pmtPid = -1
+            for (k in 0 until n) {
+                val o = k * PKT
+                if (d[o].toInt() != 0x47) return -1
+                val usable = d[o + 1].toInt() and 0x40 != 0
+                if (!usable) continue
+                val id = pid(d, o)
+                val p = payload(d, o)
+                if (p < 0 || p >= o + PKT) continue
+                val s = p + 1 + (d[p].toInt() and 0xFF)
+                if (s + 12 > o + PKT) continue
+                if (id == 0 && pmtPid < 0) {
+                    if (d[s].toInt() != 0) continue
+                    val end = minOf(s + 3 + (((d[s + 1].toInt() and 0x0F) shl 8) or (d[s + 2].toInt() and 0xFF)) - 4, o + PKT - 3)
+                    var i = s + 8
+                    while (i + 4 <= end) {
+                        val prog = ((d[i].toInt() and 0xFF) shl 8) or (d[i + 1].toInt() and 0xFF)
+                        if (prog != 0) { pmtPid = ((d[i + 2].toInt() and 0x1F) shl 8) or (d[i + 3].toInt() and 0xFF); break }
+                        i += 4
+                    }
+                } else if (pmtPid >= 0 && id == pmtPid && d[s].toInt() == 2) {
+                    return ((d[s + 8].toInt() and 0x1F) shl 8) or (d[s + 9].toInt() and 0xFF)
+                }
+            }
+            return -1
+        }
+
+        internal fun compute(base: Shim): LongArray {
+            val total = base.size / PKT
+            val whole = longArrayOf(0, total)
+            if (total < 2000) return whole
+            val headN = minOf(total, HEAD_PACKETS.toLong()).toInt()
+            val head = base.readRange(0, headN * PKT)
+            if (head.size < headN * PKT) return whole
+            val pcrPid = findPcrPid(head, headN)
+            if (pcrPid < 0) return whole
+            var first = -1L
+            for (k in 0 until headN) {
+                val o = k * PKT
+                if (pid(head, o) == pcrPid && hasPcr(head, o)) { first = k.toLong(); break }
+            }
+            val tailN = minOf(total, TAIL_PACKETS.toLong()).toInt()
+            val tailFrom = total - tailN
+            val tail = base.readRange(tailFrom * PKT, tailN * PKT)
+            if (tail.size < tailN * PKT) return whole
+            var last = -1L
+            for (k in tailN - 1 downTo 0) {
+                val o = k * PKT
+                if (tail[o].toInt() != 0x47) return whole
+                if (pid(tail, o) == pcrPid && hasPcr(tail, o)) { last = tailFrom + k; break }
+            }
+            var start = 0L
+            var end = total
+            if (first >= 0 && first * PKT > SAFE_BYTES) start = maxOf(0L, first - 4)
+            if (last >= 0 && (total - (last + 1)) * PKT > SAFE_BYTES) end = last + 1
+            if (end - start < 1000 || (first >= 0 && last >= 0 && last <= first)) return whole
+            return longArrayOf(start, end)
         }
     }
 }

@@ -15,7 +15,7 @@ class SettingsPageTest {
 
     @Test
     fun このアプリについての中の画面は戻るとそこに帰る() {
-        for (page in listOf(SettingsPage.FORMATS, SettingsPage.LICENSES, SettingsPage.DEVELOPER)) {
+        for (page in listOf(SettingsPage.FORMATS, SettingsPage.LICENSES)) {
             assertEquals(SettingsPage.ABOUT, page.parent)
         }
         assertEquals(SettingsPage.MAIN, SettingsPage.LIST.parent)

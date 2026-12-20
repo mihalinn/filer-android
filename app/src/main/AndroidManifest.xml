@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- すべてのファイルの閲覧・編集。初回起動時に設定画面で許可する -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- 一覧から APK を開いてインストールするため -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- NAS(SMB共有)への接続。LAN 内の通信にだけ使う -->
-    <!-- APK の詳細で、同じアプリがすでに入っているか(版・署名)を調べるため -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- APK の詳細で、同じアプリがすでに入っているか(版・署名)を調べるため。ストアには出さない自分用のアプリなので、この権限は意図して使う -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- デバッグモードで、つながり方(Wi-Fi・モバイル・切断)の変化を記録するため。変化を知るだけで、通信の中身は見ない -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- アプリを閉じても、大きなコピー・移動を続けて進み具合を通知に出す -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -17,6 +20,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- コピー中に端末がスリープして止まらないようにする -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 地図の部品(MapLibre)が持ち込む位置情報の権限。このアプリは位置を使わないので外す -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
 
     <application
         android:name=".FilerApp"
@@ -25,6 +31,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.FileManager">
         <activity
             android:name=".MainActivity"

@@ -24,7 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SaveAs
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -58,7 +61,7 @@ import kotlinx.coroutines.withContext
 private sealed interface CsvLoad {
     data object Busy : CsvLoad
     class Ok(val doc: EditableText, val table: Csv.Table, val stamp: Pair<Long, Long>?) : CsvLoad
-    class Fail(val message: String) : CsvLoad
+    class Fail(override val message: String) : CsvLoad, LoadFailure
 }
 
 /** 文字のファイルとして読み込み(文字コード・改行も覚える)、表に分ける。表で編集できない大きさ・形のときは Fail。 */
@@ -88,8 +91,10 @@ private fun delimiterLabel(d: Char) = when (d) {
  * 行・列の挿入と削除、元に戻す・やり直し、保存ができる。文字コード・改行・区切り文字は、読み込んだときのまま保存する。
  */
 @Composable
-internal fun CsvEditorScreen(fs: Fs, item: FileItem, headerOn: Boolean, fontSp: Int, onSaved: () -> Unit, onClose: () -> Unit) {
-    val load by produceState<CsvLoad>(CsvLoad.Busy, item.path) { value = withContext(Dispatchers.IO) { loadCsv(fs, item) } }
+internal fun CsvEditorScreen(
+    fs: Fs, item: FileItem, headerOn: Boolean, fontSp: Int, onSaved: () -> Unit, onSwitched: (FileItem) -> Unit, onClose: () -> Unit,
+) {
+    val load by produceState<CsvLoad>(CsvLoad.Busy, item.path) { value = withContext(Dispatchers.IO) { DebugMode.stage("CSV の読み込み") { loadCsv(fs, item) } } }
     BackHandler(enabled = load !is CsvLoad.Ok) { onClose() }
     Box(Modifier.fillMaxSize().background(Pv.bg).pointerInput(Unit) { detectTapGestures { } }) {
         when (val l = load) {
@@ -98,17 +103,21 @@ internal fun CsvEditorScreen(fs: Fs, item: FileItem, headerOn: Boolean, fontSp: 
                 Text(l.message, color = Pv.text)
                 TextButton(onClick = onClose) { Text(Txt(R.string.csv_editor_ui_007)) }
             }
-            is CsvLoad.Ok -> CsvEditorBody(fs, item, l.doc, l.table, l.stamp, headerOn, fontSp, onSaved, onClose)
+            is CsvLoad.Ok -> CsvEditorBody(fs, item, l.doc, l.table, l.stamp, headerOn, fontSp, onSaved, onSwitched, onClose)
         }
     }
 }
 
 @Composable
 private fun CsvEditorBody(
-    fs: Fs, item: FileItem, doc: EditableText, table: Csv.Table, stamp0: Pair<Long, Long>?,
-    headerOn: Boolean, fontSp: Int, onSaved: () -> Unit, onClose: () -> Unit,
+    fs: Fs, item0: FileItem, doc: EditableText, table: Csv.Table, stamp0: Pair<Long, Long>?,
+    headerOn: Boolean, fontSp: Int, onSaved: () -> Unit, onSwitched: (FileItem) -> Unit, onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // いま編集しているファイル。「別名で保存」「名前を変更」で入れ替わる
+    var item by remember { mutableStateOf(item0) }
+    var nameAction by remember { mutableStateOf<NameAction?>(null) }
+    var menu by remember { mutableStateOf(false) }
     val sheet = remember { CsvSheet(table.rows) }
     val delimiter = table.delimiter
     // 元のファイルが最後に改行で終わっていたか(終わっていなければ、保存でも付けない)
@@ -149,15 +158,18 @@ private fun CsvEditorBody(
         rev++
     }
 
+    /** いまの表の中身を CSV の文字にする。 */
+    fun currentText(): String = Csv.write(sheet.rows, delimiter).let { if (trailingEol) it else it.removeSuffix("\n") }
+
     fun save(thenClose: Boolean, force: Boolean = false) {
         commit()
         if (saving) return
         saving = true
         val rows = sheet.rows
-        val text = Csv.write(rows, delimiter).let { if (trailingEol) it else it.removeSuffix("\n") }
+        val text = currentText()
         val st = stamp
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { writeBack(fs, item, text, doc.enc, doc.eol, st, force) } }
+            val r = withContext(Dispatchers.IO) { runLogged("CsvEditorUi") { writeBack(fs, item, text, doc.enc, doc.eol, st, force) } }
             saving = false
             r.onSuccess { res ->
                 when (res) {
@@ -171,6 +183,41 @@ private fun CsvEditorBody(
                     SaveResult.Changed -> overwriteClose = thenClose
                 }
             }.onFailure { message = Txt(R.string.csv_editor_ui_008) + (it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    /** 別の名前で書き出して、以後はそのファイルを編集する(元のファイルはそのまま)。 */
+    fun saveAs(newName: String) {
+        commit()
+        if (saving) return
+        saving = true
+        val rows = sheet.rows
+        val text = currentText()
+        val from = item
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runLogged("CsvEditorUi") { saveAsText(fs, from, newName, text, doc.enc, doc.eol) } }
+            saving = false
+            r.onSuccess { (saved, res) ->
+                item = saved
+                savedRows = rows
+                stamp = res.stamp
+                rev++
+                onSwitched(saved)
+            }.onFailure { message = Txt(R.string.csv_editor_ui_008) + (it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    /** 名前だけ変える。書き換え中の中身はそのまま(保存は新しい名前に書く)。 */
+    fun rename(newName: String) {
+        if (saving) return
+        val from = item
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runLogged("CsvEditorUi") { NewFiles.renamed(fs, from, newName).let { it to stampOf(fs, it.path) } } }
+            r.onSuccess { (renamed, st) ->
+                item = renamed
+                stamp = st
+                onSwitched(renamed)
+            }.onFailure { message = it.message ?: Txt(R.string.edit_name_rename_failed) }
         }
     }
 
@@ -209,6 +256,21 @@ private fun CsvEditorBody(
             ) { Icon(Icons.AutoMirrored.Filled.Redo, Txt(R.string.csv_editor_ui_013), tint = if (canRedo) Pv.barText else Pv.barSub.copy(alpha = 0.4f)) }
             IconButton(onClick = { save(false) }, enabled = modified && !saving) {
                 Icon(Icons.Default.Save, Txt(R.string.csv_editor_ui_014), tint = if (modified && !saving) Pv.accent else Pv.barSub.copy(alpha = 0.4f))
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, Txt(R.string.editor_ui_013), tint = Pv.barText) }
+                ViewerMenu(
+                    expanded = menu, dark = Pv.dark, onDismiss = { menu = false }, onOpenExternal = {}, onShare = {}, tiles = false,
+                    sections = listOf(
+                        VMenuSection(
+                            Txt(R.string.edit_name_section),
+                            listOf(
+                                VMenuItem.Action(Icons.Default.SaveAs, Txt(R.string.edit_name_save_as)) { nameAction = NameAction.SAVE_AS },
+                                VMenuItem.Action(Icons.Default.DriveFileRenameOutline, Txt(R.string.edit_name_rename)) { nameAction = NameAction.RENAME },
+                            ),
+                        ),
+                    ),
+                )
             }
         }
 
@@ -280,6 +342,9 @@ private fun CsvEditorBody(
         )
     }
 
+    nameAction?.let { a ->
+        NameActionDialog(a, item.name, dismiss = { nameAction = null }) { if (a == NameAction.SAVE_AS) saveAs(it) else rename(it) }
+    }
     if (askExit) {
         AlertDialog(
             onDismissRequest = { askExit = false },

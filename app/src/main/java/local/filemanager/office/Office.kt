@@ -15,18 +15,73 @@ import javax.xml.parsers.SAXParserFactory
  * read は、ZIP の中の項目(「xl/workbook.xml」など)を取り出す関数。無ければ null。
  */
 internal object OfficeXml {
+    /** Office の名前空間と、コードが決め打ちで見ている接頭辞(w: a: r: p: など。表計算は接頭辞なし)。 */
+    private val canonicalPrefix = mapOf(
+        "http://schemas.openxmlformats.org/wordprocessingml/2006/main" to "w",
+        "http://schemas.openxmlformats.org/drawingml/2006/main" to "a",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships" to "r",
+        "http://schemas.openxmlformats.org/presentationml/2006/main" to "p",
+        "http://schemas.openxmlformats.org/spreadsheetml/2006/main" to "",
+        "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" to "wp",
+        "http://schemas.openxmlformats.org/drawingml/2006/picture" to "pic",
+        "http://schemas.openxmlformats.org/drawingml/2006/chart" to "c",
+        "http://schemas.openxmlformats.org/markup-compatibility/2006" to "mc",
+        "urn:schemas-microsoft-com:vml" to "v",
+        "urn:schemas-microsoft-com:office:office" to "o",
+    )
+
+    private val xmlnsDecl = Regex("xmlns(?::([A-Za-z0-9_.-]+))?\\s*=\\s*[\"']([^\"']+)[\"']")
+
+    /** 先頭に宣言された名前空間の接頭辞が、決め打ちの接頭辞と違うか(違うと、コードが要素を見つけられない)。 */
+    internal fun usesOtherPrefix(bytes: ByteArray): Boolean {
+        val head = String(bytes, 0, minOf(bytes.size, 8192), Charsets.ISO_8859_1)
+        for (m in xmlnsDecl.findAll(head)) {
+            val want = canonicalPrefix[m.groupValues[2]] ?: continue
+            if ((m.groups[1]?.value ?: "") != want) return true
+        }
+        return false
+    }
+
+    /** 名前空間つきで読んだ要素・属性の名前を、決め打ちの接頭辞(w:val など)に直して、元の handler へ渡す。 */
+    private class CanonHandler(val inner: DefaultHandler) : DefaultHandler() {
+        private fun name(uri: String?, local: String?, q: String?): String {
+            val l = local.orEmpty()
+            if (uri.isNullOrEmpty()) return if (l.isNotEmpty()) l else q.orEmpty()
+            if (uri == "http://www.w3.org/XML/1998/namespace") return "xml:$l"
+            val p = canonicalPrefix[uri] ?: return if (!q.isNullOrEmpty()) q else l
+            return if (p.isEmpty()) l else "$p:$l"
+        }
+
+        override fun startElement(uri: String?, localName: String?, qName: String?, a: Attributes) {
+            val out = org.xml.sax.helpers.AttributesImpl()
+            for (i in 0 until a.length) out.addAttribute("", "", name(a.getURI(i), a.getLocalName(i), a.getQName(i)), a.getType(i), a.getValue(i))
+            inner.startElement("", "", name(uri, localName, qName), out)
+        }
+
+        override fun endElement(uri: String?, localName: String?, qName: String?) = inner.endElement("", "", name(uri, localName, qName))
+        override fun characters(ch: CharArray, start: Int, length: Int) = inner.characters(ch, start, length)
+        override fun ignorableWhitespace(ch: CharArray, start: Int, length: Int) = inner.ignorableWhitespace(ch, start, length)
+        override fun startDocument() = inner.startDocument()
+        override fun endDocument() = inner.endDocument()
+        override fun warning(e: org.xml.sax.SAXParseException) = inner.warning(e)
+        override fun error(e: org.xml.sax.SAXParseException) = inner.error(e)
+        override fun fatalError(e: org.xml.sax.SAXParseException) = inner.fatalError(e)
+    }
+
     /** 外部の読み込みを使わない SAX で、bytes を読む。 */
     fun parse(bytes: ByteArray, handler: DefaultHandler) {
         val f = SAXParserFactory.newInstance()
-        f.isNamespaceAware = false
+        // 決め打ちの接頭辞(w: など)と違う接頭辞を使う文書だけ、名前空間つきで読んで名前を直す(ふつうの文書は、これまでどおり)
+        val canon = usesOtherPrefix(bytes)
+        f.isNamespaceAware = canon
         for ((k, v) in listOf(
             "http://apache.org/xml/features/disallow-doctype-decl" to true,
             "http://xml.org/sax/features/external-general-entities" to false,
             "http://xml.org/sax/features/external-parameter-entities" to false,
         )) {
-            runCatching { f.setFeature(k, v) }
+            runCatching { f.setFeature(k, v) } // Android の解析器は、一部の設定を持たない(失敗が普通)
         }
-        f.newSAXParser().parse(InputSource(ByteArrayInputStream(bytes)), handler)
+        f.newSAXParser().parse(InputSource(ByteArrayInputStream(bytes)), if (canon) CanonHandler(handler) else handler)
     }
 
     /** 関係の定義(.rels)から、Id → 取り出す先の項目名(base からの相対を直す)。 */
@@ -97,6 +152,12 @@ internal object XlsxFormat {
         raw
     }
 
+    // 数の書式を見るたびに作らないよう、使い回す(セルの数だけ呼ばれる)
+    private val reQuoted = Regex("\"[^\"]*\"")
+    private val reBracket = Regex("\\[[^\\]]*]")
+    private val reEscaped = Regex("\\\\.")
+    private val reFraction = Regex("[#0?]\\s*/\\s*[#0?\\d]")
+
     /** 組み込みの表示形式の番号 → 書式の定義(日付以外の主なもの)。 */
     fun builtinCode(id: Int): String? = when (id) {
         1 -> "0"
@@ -137,24 +198,46 @@ internal object XlsxFormat {
     fun formatNumber(raw: String, code: String?): String {
         if (code == null || code.isBlank() || code.equals("General", ignoreCase = true) || code == "@") return numberText(raw)
         val v = try { BigDecimal(raw) } catch (e: NumberFormatException) { return raw }
-        val sections = splitSections(code)
+        // 壊れた書式の定義があっても、例外にして表全体を読めなくするのでなく、「標準」の表示にする
+        val sections = plans[code] ?: try { compile(code) } catch (e: RuntimeException) { plans[code] = listOf(null); listOf(null) }
         val neg = v.signum() < 0
-        val section = when {
+        val plan = when {
             neg && sections.size >= 2 -> sections[1]
             v.signum() == 0 && sections.size >= 3 -> sections[2]
             else -> sections[0]
         }
         val signInSection = neg && sections.size >= 2 // 負の数の部分に、符号の書き方が含まれている
-        return applySection(if (signInSection) v.abs() else v, section, showMinus = neg && !signInSection) ?: numberText(raw)
+        return (if (plan == null) null else try { applyPlan(plan, if (signInSection) v.abs() else v, showMinus = neg && !signInSection) } catch (e: RuntimeException) { null }) ?: numberText(raw)
     }
 
-    private fun applySection(value: BigDecimal, s: String, showMinus: Boolean): String? {
+    // 書式の定義は、セルごとに読み直さず、定義ごとに 1 度だけ読み取って使い回す(セルの数だけ呼ばれるため)
+    private val plans = java.util.concurrent.ConcurrentHashMap<String, List<SectionPlan?>>()
+
+    private fun compile(code: String): List<SectionPlan?> {
+        val list = splitSections(code).map { compileSection(it) }
+        if (plans.size > 1000) plans.clear()
+        plans[code] = list
+        return list
+    }
+
+    /** 書式の 1 つの部分(正・負・ゼロ)を読み取った結果。 */
+    private class SectionPlan(
+        val prefix: String, val suffix: String, val general: Boolean, val percent: Boolean, val sciDigits: Int,
+        val hasPattern: Boolean, val minInt: Int, val grouping: Boolean, val minFrac: Int, val maxFrac: Int, val scaleCommas: Int,
+    )
+
+    /** 1 つの部分の書式を読み取る。分数のように扱えない形は null(「標準」の表示にする)。 */
+    private fun compileSection(s: String): SectionPlan? {
         val prefix = StringBuilder()
         val suffix = StringBuilder()
         val pattern = StringBuilder()
         var phase = 0 // 0: 数の前、1: 数、2: 数の後
         var percent = false
         var sciDigits = -1
+        var general = false
+        // 分数(# ?/? など)は扱わない。「標準」の表示にする
+        val bare = s.replace(reQuoted, "").replace(reBracket, "").replace(reEscaped, "")
+        if (!bare.contains("G/標準") && reFraction.containsMatchIn(bare)) return null
         var i = 0
         fun literal(text: String) {
             if (phase == 0) prefix.append(text) else { phase = 2; suffix.append(text) }
@@ -162,6 +245,9 @@ internal object XlsxFormat {
         while (i < s.length) {
             val c = s[i]
             when {
+                // 「標準」(General、日本語の環境では G/標準)。数はそのまま出し、前後の文字だけを付ける
+                s.startsWith("General", i, ignoreCase = true) -> { general = true; phase = 1; i += 7 }
+                s.startsWith("G/標準", i) -> { general = true; phase = 1; i += 4 }
                 c == '"' -> {
                     val j = s.indexOf('"', i + 1).let { if (it < 0) s.length else it }
                     literal(s.substring(i + 1, j))
@@ -169,7 +255,7 @@ internal object XlsxFormat {
                 }
                 c == '\\' -> { if (i + 1 < s.length) literal(s[i + 1].toString()); i += 2 }
                 c == '[' -> {
-                    val j = s.indexOf(']', i).let { if (it < 0) s.length - 1 else it }
+                    val j = s.indexOf(']', i).let { if (it < 0) s.length else it } // 閉じの ] が無いときは、最後まで
                     val inner = s.substring(i + 1, j)
                     if (inner.startsWith("$")) literal(inner.substring(1).substringBefore('-')) // [$¥-411] → ¥
                     i = j + 1
@@ -190,39 +276,69 @@ internal object XlsxFormat {
                 else -> { literal(c.toString()); i++ }
             }
         }
-        if (pattern.isEmpty()) return prefix.toString() + suffix.toString() // 数を出さない形(文字だけ)
-        val pat = pattern.toString().trimEnd(',') // 末尾の「,」は、千単位への縮小(読み飛ばす)
+        val pat = pattern.toString().trimEnd(',') // 末尾の「,」は、1 つにつき 1000 で割る印(applyPlan で縮小する)
         val dot = pat.indexOf('.')
         val intPat = if (dot < 0) pat else pat.substring(0, dot)
         val fracPat = if (dot < 0) "" else pat.substring(dot + 1)
-        val minInt = intPat.count { it == '0' }
-        val grouping = intPat.contains(',')
-        val minFrac = fracPat.count { it == '0' }
-        val maxFrac = fracPat.count { it == '0' || it == '#' || it == '?' }
+        return SectionPlan(
+            prefix.toString(), suffix.toString(), general, percent, sciDigits, pattern.isNotEmpty(),
+            minInt = intPat.count { it == '0' }, grouping = intPat.contains(','),
+            minFrac = fracPat.count { it == '0' }, maxFrac = fracPat.count { it == '0' || it == '#' || it == '?' },
+            scaleCommas = pattern.length - pattern.trimEnd(',').length,
+        )
+    }
+
+    private fun applyPlan(p: SectionPlan, value: BigDecimal, showMinus: Boolean): String {
+        if (p.general) {
+            var g = value.abs()
+            if (p.percent) g = g.multiply(BigDecimal(100))
+            return (if (showMinus && g.signum() != 0) "-" else "") + p.prefix + numberText(g.toPlainString()) + p.suffix
+        }
+        if (!p.hasPattern) return p.prefix + p.suffix // 数を出さない形(文字だけ)
+        val minInt = p.minInt
+        val minFrac = p.minFrac
+        val maxFrac = p.maxFrac
         var abs = value.abs()
-        if (percent) abs = abs.multiply(BigDecimal(100))
+        if (p.percent) abs = abs.multiply(BigDecimal(100))
+        // 数字の並びの後ろの「,」は、1 つにつき 1000 で割る(#,##0, は千単位、0.0,, は百万単位)
+        if (p.scaleCommas > 0) abs = abs.movePointLeft(3 * p.scaleCommas)
 
         val body: String
-        if (sciDigits > 0) {
+        if (p.sciDigits > 0) {
             if (abs.signum() == 0) {
-                body = "0" + (if (maxFrac > 0) "." + "0".repeat(minFrac) else "") + "E+" + "0".repeat(sciDigits)
+                body = "0" + (if (maxFrac > 0) "." + "0".repeat(minFrac) else "") + "E+" + "0".repeat(p.sciDigits)
             } else {
                 var exp = abs.precision() - abs.scale() - 1
                 var mant = abs.movePointLeft(exp).setScale(maxFrac, java.math.RoundingMode.HALF_UP)
                 if (mant >= BigDecimal(10)) { exp++; mant = abs.movePointLeft(exp).setScale(maxFrac, java.math.RoundingMode.HALF_UP) }
-                body = mant.toPlainString() + "E" + (if (exp < 0) "-" else "+") + Math.abs(exp).toString().padStart(sciDigits, '0')
+                body = mant.toPlainString() + "E" + (if (exp < 0) "-" else "+") + Math.abs(exp).toString().padStart(p.sciDigits, '0')
             }
         } else {
             val rounded = abs.setScale(maxFrac, java.math.RoundingMode.HALF_UP)
             var intStr = rounded.toBigInteger().toString()
-            if (intStr == "0" && minInt == 0 && maxFrac > 0) intStr = ""
+            // 0 の桁が 1 つも無い形(#,### や #.##)では、整数部分が 0 のとき何も出さない(Excel は 0 を空に見せる)
+            if (intStr == "0" && minInt == 0) intStr = ""
             if (intStr.length < minInt) intStr = intStr.padStart(minInt, '0')
-            if (grouping && intStr.length > 3) intStr = intStr.reversed().chunked(3).joinToString(",").reversed()
+            if (p.grouping && intStr.length > 3) intStr = group(intStr)
             var frac = if (maxFrac > 0) rounded.toPlainString().substringAfter('.', "") else ""
             while (frac.length > minFrac && frac.endsWith("0")) frac = frac.dropLast(1)
             body = intStr + if (frac.isNotEmpty()) ".$frac" else ""
         }
-        return (if (showMinus && abs.signum() != 0) "-" else "") + prefix + body + suffix
+        return (if (showMinus && abs.signum() != 0) "-" else "") + p.prefix + body + p.suffix
+    }
+
+    /** 3 桁ごとに「,」を入れる(右から)。 */
+    private fun group(digits: String): String {
+        val sb = StringBuilder(digits.length + digits.length / 3)
+        val first = digits.length % 3
+        if (first > 0) sb.append(digits, 0, first)
+        var i = first
+        while (i < digits.length) {
+            if (sb.isNotEmpty()) sb.append(',')
+            sb.append(digits, i, i + 3)
+            i += 3
+        }
+        return sb.toString()
     }
 
     private val builtinDate = (14..22).toSet() + (27..36).toSet() + (45..47).toSet() + (50..58).toSet()
@@ -231,9 +347,28 @@ internal object XlsxFormat {
     fun isDateFormat(id: Int, code: String?): Boolean {
         if (id in builtinDate) return true
         if (code == null) return false
+        dateFlags[code]?.let { return it }
+        val r = isDateCode(code)
+        if (dateFlags.size > 1000) dateFlags.clear()
+        dateFlags[code] = r
+        return r
+    }
+
+    private val dateFlags = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private fun isDateCode(code: String): Boolean {
         // 引用符の中・[色]や[$¥-411]・\ で打ち消した文字を除いて、y m d h s があれば日付・時刻
-        val stripped = code.replace(Regex("\"[^\"]*\""), "").replace(Regex("\\[[^\\]]*]"), "").replace(Regex("\\\\."), "")
-        return stripped.any { it.lowercaseChar() in "ymdhs" } && !stripped.contains("General", ignoreCase = true)
+        val stripped = code.replace(reQuoted, "").replace(reBracket, "").replace(reEscaped, "")
+        if (stripped.contains("General", ignoreCase = true)) return false
+        val low = stripped.lowercase()
+        return low.any { it in "ymdhs" } || (low.contains('g') && low.contains('e')) || low.contains("aaa")
+    }
+
+    /** 表示形式(番号と定義)に従って、シリアル値を日付・時刻の文字にする。形が読めないときは dateText の決まった形。 */
+    fun dateTextFor(raw: String, id: Int, code: String?, date1904: Boolean): String {
+        val c = code ?: XlsxDate.builtinCode(id)
+        if (c != null) runCatching { XlsxDate.format(raw, c, date1904) }.getOrNull()?.let { return it }
+        return dateText(raw, date1904)
     }
 
     /** シリアル値(1900 年からの日数)→「2026/10/24」「2026/10/24 13:05」「13:05:00」。 */

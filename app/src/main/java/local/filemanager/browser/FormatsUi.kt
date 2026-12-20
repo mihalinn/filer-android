@@ -53,6 +53,7 @@ internal object SupportedFormats {
                     Txt(R.string.formats_ui_012),
                 ),
                 FormatRow("MIDI", listOf("mid", "midi", "kar", "rmi"), Txt(R.string.formats_ui_013)),
+                FormatRow("RCP", listOf("rcp"), Txt(R.string.formats_rcp_note)),
                 FormatRow(Txt(R.string.formats_ui_014), listOf("srt", "ass", "ssa", "vtt"), Txt(R.string.formats_ui_015)),
             ),
         ),
@@ -95,6 +96,13 @@ internal object SupportedFormats {
                 FormatRow(Txt(R.string.formats_ui_039), listOf("stl", "obj", "ply", "off", "3mf"), Txt(R.string.formats_ui_040)),
                 FormatRow(Txt(R.string.formats_ui_061), listOf("pmx"), Txt(R.string.formats_ui_062)),
                 FormatRow("G-code", listOf("gcode", "gco"), Txt(R.string.gcode_formats)),
+            ),
+        ),
+        FormatGroup(
+            Txt(R.string.formats_map_group),
+            listOf(
+                FormatRow(Txt(R.string.formats_map_tiles), listOf("pmtiles", "mbtiles"), Txt(R.string.formats_map_tiles_note)),
+                FormatRow(Txt(R.string.formats_map_files), listOf("gpx", "kml", "kmz", "geojson", "tcx"), Txt(R.string.formats_map_files_note)),
             ),
         ),
         FormatGroup(

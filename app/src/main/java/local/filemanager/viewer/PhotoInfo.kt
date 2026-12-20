@@ -87,7 +87,7 @@ object PhotoInfoReader {
 internal fun PhotoInfoDialog(fs: Fs, item: FileItem, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val info by produceState<Result<PhotoInfo>?>(null, item.path) {
-        value = withContext(Dispatchers.IO) { runCatching { PhotoInfoReader.read(fs, item) } }
+        value = withContext(Dispatchers.IO) { runLogged("PhotoInfo") { PhotoInfoReader.read(fs, item) } }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

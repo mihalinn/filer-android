@@ -47,7 +47,24 @@ class CreditsTest {
         val names = Credits.list.joinToString("\n") { it.name }
         for (must in listOf(
             "NextLib", "FFmpeg", "libvpx", "Media3", "Compose", "Kotlin", "Guava", "smbj", "Mbassador",
-            "Commons", "AndroidSVG", "Bouncy Castle", "SLF4J", "XZ", "junrar", "ezjww",
+            "Commons", "AndroidSVG", "Bouncy Castle", "SLF4J", "XZ", "junrar", "ezjww", "MapLibre", "PDFium", "OkHttp", "Okio", "Timber", "Noto",
         )) assertTrue("一覧に $must がありません", names.contains(must))
+    }
+
+    @Test
+    fun creditVersionsMatchTheBuildFile() {
+        // build.gradle の版を上げたのに、ライセンス画面の版が古いまま、を防ぐ
+        val gradle = File("build.gradle").readText()
+        val names = Credits.list.joinToString("\n") { it.name }
+        val pairs = listOf(
+            "smbj" to "smbj", "bcprov-jdk18on" to "Bouncy Castle", "org.tukaani:xz" to "XZ", "junrar" to "junrar",
+            "commons-compress" to "Commons Compress", "androidsvg-aar" to "AndroidSVG", "media3-exoplayer" to "Media3",
+            "android-sdk-opengl" to "MapLibre", "pdfiumandroid" to "PdfiumAndroid", "nextlib-media3ext" to "NextLib",
+        )
+        for ((artifact, label) in pairs) {
+            val ver = Regex("""$artifact:([0-9][0-9A-Za-z.\-]*)""").find(gradle)?.groupValues?.get(1)
+            assertTrue("build.gradle に $artifact がありません", ver != null)
+            assertTrue("ライセンス画面の $label の版が $ver になっていません", names.contains(ver!!))
+        }
     }
 }

@@ -50,7 +50,7 @@ private class BundleView(
 private sealed interface BundleLoad {
     data object Busy : BundleLoad
     data class Ok(val v: BundleView) : BundleLoad
-    data class Fail(val message: String) : BundleLoad
+    data class Fail(override val message: String) : BundleLoad, LoadFailure
 }
 
 private fun loadBundle(ctx: Context, fs: Fs, item: FileItem): BundleLoad {
@@ -64,10 +64,10 @@ private fun loadBundle(ctx: Context, fs: Fs, item: FileItem): BundleLoad {
         val abis = Build.SUPPORTED_ABIS.toList()
         val plan = ApkBundle.plan(r.entries, abis)
         val meta = ApkBundle.meta(item.name, r.entries) { e ->
-            if (e.size > 1024 * 1024) null else runCatching { r.open(e).use { String(it.readBytes(), Charsets.UTF_8) } }.getOrNull()
+            if (e.size > 1024 * 1024) null else runLogged("BundleUi") { r.open(e).use { String(it.readBytes(), Charsets.UTF_8) } }.getOrNull()
         }
         val icon = meta.iconEntry?.takeIf { it.size <= 2L * 1024 * 1024 }
-            ?.let { e -> runCatching { r.open(e).use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
+            ?.let { e -> runLogged("BundleUi") { r.open(e).use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
         val installed = meta.packageName?.let { pkg ->
             try {
                 val ip = ctx.packageManager.getPackageInfo(pkg, 0)
@@ -78,6 +78,7 @@ private fun loadBundle(ctx: Context, fs: Fs, item: FileItem): BundleLoad {
         }
         BundleLoad.Ok(BundleView(meta, plan, icon, installed, plan.skipped.sumOf { it.entry.size }, abis))
     } catch (e: Exception) {
+        DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
         BundleLoad.Fail(e.message ?: Txt(R.string.bundle_ui_002))
     } finally {
         src.close()
@@ -92,7 +93,7 @@ private fun loadBundle(ctx: Context, fs: Fs, item: FileItem): BundleLoad {
 internal fun BundlePane(fs: Fs, item: FileItem, onInstall: () -> Unit, onList: () -> Unit) {
     val ctx = LocalContext.current
     val load = produceState<BundleLoad>(BundleLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { loadBundle(ctx, fs, item) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("バンドルの解析") { loadBundle(ctx, fs, item) } }
     }.value
     when (load) {
         BundleLoad.Busy -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {

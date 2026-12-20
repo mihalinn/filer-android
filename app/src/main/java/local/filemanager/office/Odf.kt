@@ -30,7 +30,7 @@ internal object Odf {
     /** 「80%」→ 0.8 */
     fun percent(s: String?): Float? = s?.trim()?.takeIf { it.endsWith("%") }?.dropLast(1)?.toFloatOrNull()?.div(100f)
 
-    fun xml(read: (String) -> ByteArray?, name: String): XNode? = read(name)?.let { runCatching { XmlTree.parse(it, mixed = true) }.getOrNull() }
+    fun xml(read: (String) -> ByteArray?, name: String): XNode? = read(name)?.let { runLogged("Odf") { XmlTree.parse(it, mixed = true) }.getOrNull() }
 
     /** 文書の中の、色・太さなどの指定の名前。プロパティの種類ごとに、先頭の印をつけて 1 つの表にする。 */
     private val propPrefix = mapOf(

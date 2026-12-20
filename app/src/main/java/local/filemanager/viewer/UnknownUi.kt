@@ -30,7 +30,7 @@ internal fun UnknownPane(
     query: String, hit: Int, onHits: (Int) -> Unit, copy: CopyHolder? = null,
 ) {
     val head = produceState<Pair<ByteArray, Boolean>?>(null, item.path) {
-        value = withContext(Dispatchers.IO) { runCatching { fs.open(item.path).use { TextDecode.readUpTo(it, 64 * 1024) } }.getOrNull() ?: (ByteArray(0) to false) }
+        value = withContext(Dispatchers.IO) { runLogged("UnknownUi") { fs.open(item.path).use { TextDecode.readUpTo(it, 64 * 1024) } }.getOrNull() ?: (ByteArray(0) to false) }
     }.value
     if (head == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pv.text) }

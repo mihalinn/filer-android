@@ -82,7 +82,7 @@ object Jww {
 
     // ---------------------------------------------------------------- 図形
 
-    private class Base(val penStyle: Int, val penColor: Int, val layer: Int, val group: Int, val flag: Int)
+    private class Base(val penStyle: Int, val penColor: Int, val layer: Int, val group: Int, val flag: Int, val penWidth: Int = 0)
 
     private sealed class E(val base: Base)
     private class ELine(b: Base, val x1: Double, val y1: Double, val x2: Double, val y2: Double) : E(b)
@@ -137,11 +137,11 @@ object Jww {
         r.u32() // 曲線の属性(グループ)
         val style = r.u8()
         val color = r.u16()
-        if (version >= 351) r.u16() // 線の太さ
+        val width = if (version >= 351) r.u16() else 0 // 線の太さ
         val layer = r.u16()
         val group = r.u16()
         val flag = r.u16()
-        return Base(style, color, layer, group, flag)
+        return Base(style, color, layer, group, flag, width)
     }
 
     private fun readLine(r: R, version: Int): ELine {
@@ -282,6 +282,11 @@ object Jww {
         val pens: IntArray,
         /** 色番号 100〜356 */
         val extended: IntArray?,
+        /** 16 グループそれぞれの縮尺の分母(1/100 なら 100) */
+        val scales: DoubleArray = DoubleArray(16) { 1.0 },
+        /** 色 0〜9 の線の太さ(0.01 mm 単位)と、色 100〜356 の線の太さ */
+        val penWidths: IntArray = IntArray(10),
+        val extendedWidths: IntArray? = null,
     )
 
     private fun colorRef(v: Long): Int {
@@ -297,9 +302,10 @@ object Jww {
         r.u32() // 用紙
         r.u32() // 書き込みグループ
         val visible = BooleanArray(256)
+        val scales = DoubleArray(16) { 1.0 }
         for (g in 0 until 16) {
             val gs = r.u32()
-            r.u32(); r.f64(); r.u32()
+            r.u32(); scales[g] = r.f64().takeIf { it.isFinite() && it > 0.0 } ?: 1.0; r.u32()
             for (l in 0 until 16) {
                 val ls = r.u32()
                 r.u32()
@@ -309,6 +315,8 @@ object Jww {
         val layerNames = Array(256) { "" }
         val groupNames = Array(16) { "" }
         val pens = IntArray(10)
+        val penWidths = IntArray(10)
+        var extendedWidths: IntArray? = null
         var extended: IntArray? = null
         if (version >= 300) {
             try {
@@ -318,20 +326,22 @@ object Jww {
                 for (g in 0 until 16) for (l in 0 until 16) layerNames[g * 16 + l] = r.cstring()
                 for (g in 0 until 16) groupNames[g] = r.cstring()
                 r.skip(464) // 日影・天空率・ズーム・並行線などの設定
-                for (i in 0 until 10) { pens[i] = colorRef(r.u32()); r.u32() }
+                for (i in 0 until 10) { pens[i] = colorRef(r.u32()); penWidths[i] = r.u32().coerceAtMost(100000L).toInt() }
                 if (version >= 420) {
                     r.skip(10 * 16) // プリンター用の色
                     r.skip(8 * 16 + 5 * 20 + 4 * 16) // 線種
                     r.skip(11 * 4 + 20 + 40 + 32 + 8)
                     val ext = IntArray(257)
-                    for (i in 0 until 257) { ext[i] = colorRef(r.u32()); r.u32() }
+                    val extW = IntArray(257)
+                    for (i in 0 until 257) { ext[i] = colorRef(r.u32()); extW[i] = r.u32().coerceAtMost(100000L).toInt() }
                     extended = ext
+                    extendedWidths = extW
                 }
             } catch (e: OpException) {
                 // 名前・色が読めなくても、図形は読める
             }
         }
-        return Header(version, visible, layerNames, groupNames, pens, extended)
+        return Header(version, visible, layerNames, groupNames, pens, extended, scales, penWidths, extendedWidths)
     }
 
     /** 最初の図形の種類(CData…)の目印を探して、その前にある個数の位置を返す */
@@ -363,6 +373,9 @@ object Jww {
     }
 
     // ---------------------------------------------------------------- 変換
+
+    /** 試験・調査用: ヘッダーの線の太さ(色 0〜9)と縮尺。 */
+    internal fun headerSummary(data: ByteArray): String = readHeader(data).let { "v${it.version} 色の太さ=${it.penWidths.toList()} 縮尺=${it.scales.take(4)}" }
 
     fun parse(data: ByteArray): CadDrawing {
         if (!isJww(data)) throw OpException(Txt(local.filemanager.R.string.jww_007))
@@ -401,6 +414,23 @@ object Jww {
             }
         }
 
+        private val styleCache = HashMap<Long, Int>()
+
+        /** 図形の線種(用紙上の mm × 縮尺 = 実寸)と線の太さから、CadBuilder の線の様式の番号を得る。 */
+        fun style(base: Base): Int {
+            val g = base.group.coerceIn(0, 15)
+            val key = ((base.penStyle.toLong() and 0xFF) shl 40) or ((base.penColor.toLong() and 0xFFFF) shl 24) or ((base.penWidth.toLong() and 0xFFFF) shl 4) or g.toLong()
+            return styleCache.getOrPut(key) {
+                // 太さは、図形ごとの指定(0.01 mm 単位)があればそれ、無ければ線色ごとの太さ(画面の点の数。1 が細い)
+                val dots = when (base.penColor) {
+                    in 1..9 -> h.penWidths[base.penColor]
+                    in 100..356 -> h.extendedWidths?.getOrNull(base.penColor - 100) ?: 1
+                    else -> 1
+                }
+                b.style(JwwLinetype.pattern(base.penStyle, h.scales[g]), JwwLinetype.widthK(base.penWidth, dots))
+            }
+        }
+
         fun color(base: Base, solidRef: Long?): Int {
             if (solidRef != null && base.penColor == 10) return colorRef(solidRef)
             return when (base.penColor) {
@@ -436,7 +466,7 @@ object Jww {
 
         fun one(e: E, xf: Xf, from: Layer?, depth: Int) {
             when (e) {
-                is ELine -> b.line(layer(e, from), color(e.base, null), xf.x(e.x1, e.y1), xf.y(e.x1, e.y1), xf.x(e.x2, e.y2), xf.y(e.x2, e.y2))
+                is ELine -> b.line(layer(e, from), color(e.base, null), xf.x(e.x1, e.y1), xf.y(e.x1, e.y1), xf.x(e.x2, e.y2), xf.y(e.x2, e.y2), style(e.base))
                 is EArc -> arc(e, xf, from)
                 is EText -> text(e, xf, from)
                 is ESolid -> {
@@ -470,7 +500,7 @@ object Jww {
             val raw = if (flat == 1.0) CadGeo.arc(e.cx, e.cy, e.r, if (e.full) 0.0 else lo, sweep)
             else CadGeo.ellipse(e.cx, e.cy, e.r, e.r * flat, e.tilt, if (e.full) 0.0 else lo, sweep)
             val p = pts(xf, raw)
-            b.poly(layer(e, from), color(e.base, null), p, p.size / 2, e.full)
+            b.poly(layer(e, from), color(e.base, null), p, p.size / 2, e.full, style(e.base))
         }
 
         fun circleSolid(e: ECircleSolid, xf: Xf, from: Layer?) {
@@ -542,4 +572,32 @@ object Jww {
             return DoubleArray(8) { p[rot[it / 2] * 2 + (it % 2)] }
         }
     }
+}
+
+/** JW_CAD の線種(破線)と線の太さ。Android に依存しない。 */
+internal object JwwLinetype {
+    // 線種 2〜8 の破線(用紙の上の mm。線・すき間・…の順)。1 は実線、9(補助線種)も実線で描く
+    private val patterns: Map<Int, DoubleArray> = mapOf(
+        2 to doubleArrayOf(1.5, 1.0), // 点線1
+        3 to doubleArrayOf(3.0, 1.5), // 点線2
+        4 to doubleArrayOf(6.0, 2.0), // 点線3
+        5 to doubleArrayOf(10.0, 2.0, 1.0, 2.0), // 一点鎖線1
+        6 to doubleArrayOf(16.0, 2.0, 1.0, 2.0), // 一点鎖線2
+        7 to doubleArrayOf(10.0, 2.0, 1.0, 2.0, 1.0, 2.0), // 二点鎖線1
+        8 to doubleArrayOf(16.0, 2.0, 1.0, 2.0, 1.0, 2.0), // 二点鎖線2
+    )
+
+    /** 線種 style の破線の並び。scale は縮尺の分母(用紙の mm を実寸の長さにする)。実線なら null。 */
+    fun pattern(style: Int, scale: Double): DoubleArray? {
+        val p = patterns[style] ?: return null
+        val k = if (scale.isFinite() && scale > 0.0) scale else 1.0
+        return DoubleArray(p.size) { p[it] * k }
+    }
+
+    /**
+     * 線の太さの倍率(1 が標準)。w は図形ごとの太さ(0.01 mm 単位、0 は指定なし)で、あれば太いほど太く(0.5 + w/20)。
+     * 無ければ、線色ごとの太さ dots(画面の点の数。1 = 細い、5 = 太い)から、1 + (dots - 1)/2。
+     */
+    fun widthK(w: Int, dots: Int = 1): Float =
+        if (w > 0) (0.5 + w / 20.0).coerceIn(0.6, 6.0).toFloat() else (1.0 + (dots.coerceIn(1, 20) - 1) * 0.5).coerceAtMost(6.0).toFloat()
 }

@@ -60,16 +60,18 @@ object PerfFormat {
  * 端末の中のファイルに書き足す。アプリを再起動しても残るので、「重くなったあと再起動した」ときの記録も見られる。端末の外には出さない。
  */
 object PerfLog {
-    private const val FILE = "perf_log.txt"
     private const val KEY = "perfLog"
-    private const val MAX_LINES = 2400
+
+    /** 1 回の起動で残す行数と、残す起動の回数 */
+    const val MAX_LINES = 10_000
+    const val MAX_RUNS = 50
     private const val MB = 1024L * 1024L
 
     private val lock = Any()
     private val day = SimpleDateFormat("MM-dd HH:mm:ss", Locale.JAPAN)
 
     @Volatile
-    private var file: File? = null
+    private var store: LogStore? = null
 
     private var prefs: SharedPreferences? = null
     private var version = ""
@@ -78,6 +80,13 @@ object PerfLog {
     @Volatile
     var enabled = false
         private set
+
+    /** 設定の「動作の記録」のオンオフ */
+    var wanted = false
+        private set
+
+    /** 「デバッグモード」がオンの間は、動作の記録も一緒に取る(同じファイルに残す) */
+    private var forced = false
 
     /** 記録のオンオフが変わったとき(画面の遅れの計測を付けたり外したりするため)に呼ばれる。 */
     @Volatile
@@ -94,23 +103,66 @@ object PerfLog {
 
     /** アプリの起動時に 1 度だけ呼ぶ。保存してあるオンオフを読み、オンなら記録を始める。 */
     fun start(ctx: Context) {
-        if (file != null) return
-        file = File(ctx.filesDir, FILE)
+        if (store != null) return
+        val st = LogStore(File(ctx.filesDir, "logs"), MAX_RUNS, MAX_LINES)
+        store = st
         prefs = ctx.getSharedPreferences("fm", Context.MODE_PRIVATE)
         version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
-        enabled = prefs?.getBoolean(KEY, false) == true
+        migrate(ctx.filesDir, File(ctx.filesDir, "logs"))
+        wanted = prefs?.getBoolean(KEY, false) == true
+        forced = prefs?.getBoolean("debugMode", false) == true
+        enabled = wanted || forced
         if (enabled) {
+            st.begin()
             append("── 起動 バージョン $version ──")
             startSampler()
         }
     }
 
+    /** 以前の版の記録(1 つのファイルと、前回・前々回)を、新しい置き場の古い記録として引き継ぐ。 */
+    private fun migrate(filesDir: File, logs: File) {
+        val fmt = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+        logs.mkdirs()
+        for (name in listOf("perf_log_prev2.txt", "perf_log_prev1.txt", "perf_log.txt")) {
+            val old = File(filesDir, name)
+            if (!old.exists()) continue
+            runCatching {
+                if (old.length() > 0L) {
+                    var dst = File(logs, "run_" + fmt.format(Date(old.lastModified())) + "_old.txt")
+                    var n = 1
+                    while (dst.exists()) dst = File(logs, "run_" + fmt.format(Date(old.lastModified())) + "_old${n++}.txt")
+                    old.renameTo(dst)
+                } else old.delete()
+            }
+        }
+    }
+
+    /** 記録のファイル(新しい順。いま書いている分が先頭)。 */
+    fun runs(): List<File> = store?.runs().orEmpty()
+
+    /** いま書いているファイル。 */
+    fun currentFile(): File? = store?.current()
+
     /** オンオフを切り替えて保存する。 */
     fun setEnabled(on: Boolean) {
-        if (file == null || enabled == on) return
-        enabled = on
+        wanted = on
         prefs?.edit()?.putBoolean(KEY, on)?.apply()
+        apply()
+    }
+
+    /** デバッグモードのオンオフ(オンの間は、設定の「動作の記録」がオフでも記録する)。 */
+    fun setForced(on: Boolean) {
+        forced = on
+        apply()
+    }
+
+    private fun apply() {
+        val on = wanted || forced
+        val st = store
+        if (st == null || enabled == on) return
+        enabled = on
         if (on) {
+            st.begin()
             append("── 記録を始めました バージョン $version ──")
             startSampler()
         } else {
@@ -178,28 +230,18 @@ object PerfLog {
     }
 
     private fun append(line: String) {
-        val f = file ?: return
-        synchronized(lock) {
-            runCatching {
-                f.appendText(line + "\n")
-                // 行の数を数えるのは、ファイルがある程度大きくなってからだけ
-                if (f.length() > 400_000L) {
-                    val lines = f.readLines()
-                    if (lines.size > MAX_LINES) f.writeText(PerfFormat.trim(lines, MAX_LINES).joinToString("\n") + "\n")
-                }
-            }
-        }
+        store?.append(line)
     }
 
-    /** 新しい順の行(最大 limit 行)。 */
-    fun lines(limit: Int = 400): List<String> {
-        val f = file ?: return emptyList()
-        return synchronized(lock) { runCatching { f.readLines() }.getOrDefault(emptyList()) }.takeLast(limit).reversed()
+    /** 記録のファイルを、1 件ずつにまとめて読む(新しい順)。 */
+    fun records(f: File): List<String> {
+        val raw = runCatching { f.readLines() }.getOrDefault(emptyList())
+        return DebugLines.records(raw)
     }
 
+    /** 記録を全部消す(いま書いているファイルは空にして続ける)。 */
     fun clear() {
-        val f = file ?: return
-        synchronized(lock) { runCatching { f.delete() } }
+        store?.clearAll()
         append("── 記録を消去しました ──")
     }
 }

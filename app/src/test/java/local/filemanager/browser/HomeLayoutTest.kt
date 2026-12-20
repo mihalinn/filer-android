@@ -32,6 +32,8 @@ class HomeLayoutTest {
         assertEquals("sc:local:/storage/emulated/0/DCIM", sc[0].id)
         // 壊れた行は無視する
         assertEquals(1, HomeLayout.decodeShortcuts("local\t/x\tX\nbroken line\n").size)
+        // 同じ場所が 2 行あっても 1 つにする(ホームの一覧のキーが重ならないように)
+        assertEquals(1, HomeLayout.decodeShortcuts("local\t/x\tX\nlocal\t/x\tY\n").size)
     }
 
     @Test

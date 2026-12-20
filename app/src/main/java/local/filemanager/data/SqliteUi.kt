@@ -52,7 +52,7 @@ private class SqlDb(val db: SQLiteDatabase, val objects: List<DbObject>)
 private sealed interface SqlLoad {
     data object Busy : SqlLoad
     data class Ok(val db: SqlDb) : SqlLoad
-    data class Fail(val message: String) : SqlLoad
+    data class Fail(override val message: String) : SqlLoad, LoadFailure
 }
 
 /** 表示する 1 つのセル。kind は 0 = NULL / 1 = 数 / 2 = 文字 / 3 = BLOB。 */
@@ -81,7 +81,7 @@ private fun copyForDb(ctx: Context, fs: Fs, item: FileItem, task: BgTask): File 
     val wal = item.path + "-wal"
     val walFile = File(dir, "$base.db-wal")
     walFile.delete()
-    if (runCatching { fs.exists(wal) }.getOrDefault(false)) runCatching { copy(wal, walFile, null) }
+    if (runLogged("SqliteUi") { fs.exists(wal) }.getOrDefault(false)) runLogged("SqliteUi") { copy(wal, walFile, null) }
     out.setLastModified(System.currentTimeMillis())
     trimCacheTree(dir, out, 768L * 1024 * 1024, 24L * 3600 * 1000)
     return out
@@ -101,10 +101,13 @@ private fun openDb(ctx: Context, fs: Fs, item: FileItem, task: BgTask): SqlLoad 
         SqlLoad.Ok(SqlDb(db, objs))
     }
 } catch (e: OpException) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     SqlLoad.Fail(e.message ?: Txt(R.string.sqlite_ui_004))
 } catch (e: Exception) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     SqlLoad.Fail(Txt(R.string.sqlite_ui_005, e.message ?: e.javaClass.simpleName))
 } catch (e: OutOfMemoryError) {
+    DebugMode.warn("読込", "#${DebugMode.cur} 例外を失敗として扱う", e)
     SqlLoad.Fail(Txt(R.string.sqlite_ui_006))
 }
 
@@ -181,10 +184,10 @@ internal fun SqlitePane(fs: Fs, item: FileItem, fontSp: Int) {
     val ctx = LocalContext.current
     val task = rememberBgTask(item.path, Txt(R.string.sqlite_ui_007, item.name), Txt(R.string.sqlite_ui_008, item.name), Txt(R.string.sqlite_ui_009, item.name))
     val load = produceState<SqlLoad>(SqlLoad.Busy, item.path) {
-        value = withContext(Dispatchers.IO) { openDb(ctx, fs, item, task) }
+        value = withContext(Dispatchers.IO) { DebugMode.stage("データベースを開く") { openDb(ctx, fs, item, task) } }
     }.value
     when (load) {
-        SqlLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal)
+        SqlLoad.Busy -> LoadingPanel(item.name, task, !fs.isLocal, item.path)
         is SqlLoad.Fail -> Box(Modifier.fillMaxSize()) {
             Text(load.message, color = Pv.text, modifier = Modifier.align(Alignment.Center).padding(32.dp))
         }
