@@ -69,8 +69,6 @@ internal fun AppDrawer(vm: FmViewModel, close: () -> Unit, onPending: (Pending) 
             Spacer(Modifier.width(10.dp))
             Text(Txt(R.string.app_name), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = pal.text)
         }
-        // 動画・音声を再生中(ミニ画面)なら、ここに小さなプレイヤーを出す
-        DrawerPlayer(vm, open, close)
         // 場所 / ブックマーク / 履歴 の切り替え(文字のつまみ)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(8.dp)).background(pal.tileBg).padding(3.dp),
@@ -92,7 +90,7 @@ internal fun AppDrawer(vm: FmViewModel, close: () -> Unit, onPending: (Pending) 
             }
         }
         Spacer(Modifier.height(4.dp))
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             when (tab) {
                 0 -> LocationsTab(vm, close)
                 1 -> PlacesTab(vm, vm.bookmarks, Txt(R.string.drawer_004), close, removable = true)
@@ -106,6 +104,8 @@ internal fun AppDrawer(vm: FmViewModel, close: () -> Unit, onPending: (Pending) 
                 }
             }
         }
+        // 小さなプレイヤーを、メニューの一番下に固定する(再生していないときは操作できない状態で残す)
+        DrawerPlayer(vm, open, close)
     }
 }
 

@@ -290,6 +290,26 @@ private fun PlayerBody(vm: FmViewModel, req: FmViewModel.ViewerRequest, subs: Li
 
     val showControls = isAudio || controls || error != null || !wantPlay || state == Player.STATE_ENDED || menu
 
+    // 動画は、操作パネルが隠れている間、上の時計・通知とナビゲーションバーも隠す(縦でも横でも)。
+    // 画面の端から内側へなぞると一時的に出る。閉じたら元に戻す。
+    val hideBars = !isAudio && !showControls
+    DisposableEffect(hideBars) {
+        val w = activity?.window
+        if (w != null) {
+            val c = androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hideBars) c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {}
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val w = activity?.window
+            if (w != null) androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     Box(
         Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
             detectTapGestures(

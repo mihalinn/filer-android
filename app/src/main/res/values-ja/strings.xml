@@ -1180,6 +1180,7 @@
     <string name="drawer_player_open">再生画面を開く</string>
     <string name="drawer_player_stop">停止して閉じる</string>
     <string name="drawer_player_now">再生中</string>
+    <string name="drawer_player_idle">再生していません</string>
     <string name="rcp_001">RCP(レコンポーザーの曲データ)として読めません。対応しているのは、先頭が「RCM-PC98V2.0」の .rcp です</string>
     <string name="rcp_002">曲が複雑すぎて、MIDI に直せません</string>
     <string name="formats_rcp_note">MIDI に直して、端末の音源で再生します(レコンポーザーの .rcp)</string>

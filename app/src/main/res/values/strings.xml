@@ -1284,6 +1284,7 @@
     <string name="drawer_player_open">Open the player</string>
     <string name="drawer_player_stop">Stop and close</string>
     <string name="drawer_player_now">Now playing</string>
+    <string name="drawer_player_idle">Nothing is playing</string>
     <string name="rcp_001">Cannot read this as RCP (Recomposer song data). Only .rcp files that start with “RCM-PC98V2.0” are supported</string>
     <string name="rcp_002">The song is too complex to convert to MIDI</string>
     <string name="formats_rcp_note">Converted to MIDI and played with the device synthesizer (Recomposer .rcp)</string>
